@@ -116,6 +116,35 @@ See [`specs/mao-v0.1.md`](specs/mao-v0.1.md) for the full format specification a
 - [`examples/`](examples/) — small circuits (`01_led_blink`, `02_buck_3v3`, `03_usb_mcu`)
   with rendered SVG/PNG outputs in `examples/out/`.
 
+## Development
+
+```bash
+# Run all tests
+cargo test --workspace
+
+# Run tests for a single crate
+cargo test -p j2e-core
+
+# Lint
+cargo clippy --workspace
+```
+
+## Roadmap
+
+J2E is currently in **Phase 1 (Foundation & Schematic MVP)** of a 36-month,
+6-phase plan. See [`docs/MASTER_PLAN.md`](docs/MASTER_PLAN.md) for the full
+long-term strategy: `.mao.pcb` high-speed PCB engine, physics sign-off
+(SI/PI/Thermal/SPICE/EMC), RL layout gym, and the Open Circuit Registry.
+
+## Contributing
+
+Contributions are welcome! Please:
+
+1. Fork the repository and create a feature branch.
+2. Keep the **Zero-XY Rule** intact — `.mao` files must never store coordinates.
+3. Add tests for new functionality (`cargo test --workspace` must pass).
+4. Open a Pull Request with a clear description of the change.
+
 ## License
 
 Apache-2.0 — see [LICENSE](LICENSE).
