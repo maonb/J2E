@@ -114,8 +114,6 @@ nets:
 - R1.2 --[FB_NODE, sensitive:true]--> U1.VSENSE --[FB_NODE]--> R2.1
 - R2.2 --> rail(GND)
 - U1.GND --> rail(GND)
-- D1.K --> R1.1
-- L1.2 --> U1.GND
 constraints:
 - type: decouple
   target: C1
