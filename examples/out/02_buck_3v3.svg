@@ -1,0 +1,167 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="530" height="672" viewBox="0 0 530 672">
+  <defs>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#1e293b" stroke-width="0.7"/>
+    </pattern>
+    <style>
+      .wire { fill: none; stroke: #38bdf8; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .wire-hs { fill: none; stroke: #f59e0b; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+      .wire-pwr { fill: none; stroke: #fb7185; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .pin-line { stroke: #94a3b8; stroke-width: 1.8; stroke-linecap: round; }
+      .sym-body { fill: #0f172a; stroke: #e2e8f0; stroke-width: 2; }
+      .sym-passive { fill: none; stroke: #e2e8f0; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .txt-ref { fill: #f8fafc; font-family: monospace; font-size: 12px; font-weight: bold; }
+      .txt-val { fill: #94a3b8; font-family: monospace; font-size: 10px; }
+      .txt-pin { fill: #cbd5e1; font-family: monospace; font-size: 9px; }
+      .txt-net { fill: #7dd3fc; font-family: monospace; font-size: 10px; }
+      .txt-rail { fill: #fda4af; font-family: monospace; font-size: 10px; font-weight: bold; }
+      .txt-gnd { fill: #86efac; font-family: monospace; font-size: 10px; font-weight: bold; }
+      .txt-title { fill: #e2e8f0; font-family: monospace; font-size: 14px; font-weight: bold; }
+    </style>
+  </defs>
+  <rect width="530" height="672" fill="#0b1120"/>
+  <rect width="530" height="672" fill="url(#grid)"/>
+  <rect x="8" y="8" width="514" height="656" fill="none" stroke="#334155" stroke-width="1.5" rx="6"/>
+  <text x="20" y="30" class="txt-title">J2E Schematic — Buck_Converter_3V3_3A</text>
+  <polyline class="wire-pwr" points="150.0,84.0 150.0,68.0" data-net="VIN_12V"/>
+  <polyline class="wire-pwr" points="168.0,352.0 168.0,336.0" data-net="VIN_12V"/>
+  <polyline class="wire-pwr" points="168.0,432.0 168.0,448.0" data-net="GND"/>
+  <polyline class="wire-pwr" points="412.0,276.0 412.0,292.0" data-net="GND"/>
+  <polyline class="wire-pwr" points="168.0,596.0 168.0,612.0" data-net="GND"/>
+  <polyline class="wire-pwr" points="412.0,552.0 412.0,568.0" data-net="GND"/>
+  <polyline class="wire-pwr" points="150.0,268.0 150.0,284.0" data-net="GND"/>
+  <polyline class="wire-hs" points="294.3,116.0 294.3,196.0" data-net="SW_NODE"/>
+  <polyline class="wire-hs" points="228.0,126.0 294.3,126.0" data-net="SW_NODE"/>
+  <polyline class="wire-hs" points="348.0,116.0 294.3,116.0" data-net="SW_NODE"/>
+  <polyline class="wire-hs" points="412.0,196.0 294.3,196.0" data-net="SW_NODE"/>
+  <polyline class="wire-pwr" points="440.0,116.0 450.0,116.0 450.0,100.0" data-net="VCC_3V3"/>
+  <polyline class="wire-pwr" points="168.0,516.0 168.0,500.0" data-net="VCC_3V3"/>
+  <polyline class="wire-pwr" points="348.0,392.0 338.0,392.0 338.0,376.0" data-net="VCC_3V3"/>
+  <polyline class="wire" points="283.0,126.0 283.0,472.0" data-net="FB_NODE"/>
+  <polyline class="wire" points="72.0,126.0 283.0,126.0" data-net="FB_NODE"/>
+  <polyline class="wire" points="412.0,472.0 283.0,472.0" data-net="FB_NODE"/>
+  <polyline class="wire" points="440.0,392.0 283.0,392.0" data-net="FB_NODE"/>
+  <circle cx="294.3" cy="126.0" r="3.5" fill="#38bdf8"/>
+  <circle cx="283.0" cy="392.0" r="3.5" fill="#38bdf8"/>
+  <g class="pwr-sym">
+    <polygon points="150.0,60.0 144.0,68.0 156.0,68.0" fill="none" stroke="#fb7185" stroke-width="1.8"/>
+    <text x="150.0" y="56.0" text-anchor="middle" class="txt-rail">VIN_12V</text>
+  </g>
+  <g class="pwr-sym">
+    <polygon points="168.0,328.0 162.0,336.0 174.0,336.0" fill="none" stroke="#fb7185" stroke-width="1.8"/>
+    <text x="168.0" y="324.0" text-anchor="middle" class="txt-rail">VIN_12V</text>
+  </g>
+  <g class="gnd-sym">
+    <line x1="159.0" y1="448.0" x2="177.0" y2="448.0" stroke="#86efac" stroke-width="2"/>
+    <line x1="162.0" y1="452.0" x2="174.0" y2="452.0" stroke="#86efac" stroke-width="1.8"/>
+    <line x1="165.0" y1="456.0" x2="171.0" y2="456.0" stroke="#86efac" stroke-width="1.6"/>
+    <text x="168.0" y="468.0" text-anchor="middle" class="txt-gnd">GND</text>
+  </g>
+  <g class="gnd-sym">
+    <line x1="403.0" y1="292.0" x2="421.0" y2="292.0" stroke="#86efac" stroke-width="2"/>
+    <line x1="406.0" y1="296.0" x2="418.0" y2="296.0" stroke="#86efac" stroke-width="1.8"/>
+    <line x1="409.0" y1="300.0" x2="415.0" y2="300.0" stroke="#86efac" stroke-width="1.6"/>
+    <text x="412.0" y="312.0" text-anchor="middle" class="txt-gnd">GND</text>
+  </g>
+  <g class="gnd-sym">
+    <line x1="159.0" y1="612.0" x2="177.0" y2="612.0" stroke="#86efac" stroke-width="2"/>
+    <line x1="162.0" y1="616.0" x2="174.0" y2="616.0" stroke="#86efac" stroke-width="1.8"/>
+    <line x1="165.0" y1="620.0" x2="171.0" y2="620.0" stroke="#86efac" stroke-width="1.6"/>
+    <text x="168.0" y="632.0" text-anchor="middle" class="txt-gnd">GND</text>
+  </g>
+  <g class="gnd-sym">
+    <line x1="403.0" y1="568.0" x2="421.0" y2="568.0" stroke="#86efac" stroke-width="2"/>
+    <line x1="406.0" y1="572.0" x2="418.0" y2="572.0" stroke="#86efac" stroke-width="1.8"/>
+    <line x1="409.0" y1="576.0" x2="415.0" y2="576.0" stroke="#86efac" stroke-width="1.6"/>
+    <text x="412.0" y="588.0" text-anchor="middle" class="txt-gnd">GND</text>
+  </g>
+  <g class="gnd-sym">
+    <line x1="141.0" y1="284.0" x2="159.0" y2="284.0" stroke="#86efac" stroke-width="2"/>
+    <line x1="144.0" y1="288.0" x2="156.0" y2="288.0" stroke="#86efac" stroke-width="1.8"/>
+    <line x1="147.0" y1="292.0" x2="153.0" y2="292.0" stroke="#86efac" stroke-width="1.6"/>
+    <text x="150.0" y="304.0" text-anchor="middle" class="txt-gnd">GND</text>
+  </g>
+  <g class="pwr-sym">
+    <polygon points="450.0,92.0 444.0,100.0 456.0,100.0" fill="none" stroke="#fb7185" stroke-width="1.8"/>
+    <text x="450.0" y="88.0" text-anchor="middle" class="txt-rail">VCC_3V3</text>
+  </g>
+  <g class="pwr-sym">
+    <polygon points="168.0,492.0 162.0,500.0 174.0,500.0" fill="none" stroke="#fb7185" stroke-width="1.8"/>
+    <text x="168.0" y="488.0" text-anchor="middle" class="txt-rail">VCC_3V3</text>
+  </g>
+  <g class="pwr-sym">
+    <polygon points="338.0,368.0 332.0,376.0 344.0,376.0" fill="none" stroke="#fb7185" stroke-width="1.8"/>
+    <text x="338.0" y="364.0" text-anchor="middle" class="txt-rail">VCC_3V3</text>
+  </g>
+  <g data-part="U1">
+    <line class="pin-line" x1="90.0" y1="126.0" x2="72.0" y2="126.0"/>
+    <line class="pin-line" x1="90.0" y1="150.0" x2="72.0" y2="150.0"/>
+    <line class="pin-line" x1="90.0" y1="174.0" x2="72.0" y2="174.0"/>
+    <line class="pin-line" x1="90.0" y1="198.0" x2="72.0" y2="198.0"/>
+    <line class="pin-line" x1="90.0" y1="222.0" x2="72.0" y2="222.0"/>
+    <line class="pin-line" x1="210.0" y1="126.0" x2="228.0" y2="126.0"/>
+    <line class="pin-line" x1="150.0" y1="102.0" x2="150.0" y2="84.0"/>
+    <line class="pin-line" x1="150.0" y1="250.0" x2="150.0" y2="268.0"/>
+    <rect class="sym-body" x="90.0" y="102.0" width="120.0" height="148.0" rx="4"/>
+    <text x="95.0" y="129.0" text-anchor="start" class="txt-pin">VSENSE</text>
+    <text x="95.0" y="153.0" text-anchor="start" class="txt-pin">ENA</text>
+    <text x="95.0" y="177.0" text-anchor="start" class="txt-pin">COMP</text>
+    <text x="95.0" y="201.0" text-anchor="start" class="txt-pin">BOOT</text>
+    <text x="95.0" y="225.0" text-anchor="start" class="txt-pin">SS</text>
+    <text x="205.0" y="129.0" text-anchor="end" class="txt-pin">PH</text>
+    <text x="150.0" y="113.0" text-anchor="middle" class="txt-pin">VIN</text>
+    <text x="150.0" y="246.0" text-anchor="middle" class="txt-pin">GND</text>
+    <text x="150.0" y="78.0" text-anchor="middle" class="txt-ref">U1</text>
+  </g>
+  <g data-part="C1">
+    <line class="pin-line" x1="168.0" y1="370.0" x2="168.0" y2="352.0"/>
+    <line class="pin-line" x1="168.0" y1="414.0" x2="168.0" y2="432.0"/>
+    <line class="sym-passive" x1="168.0" y1="370.0" x2="168.0" y2="388.0"/>
+    <line class="sym-passive" x1="156.0" y1="388.0" x2="180.0" y2="388.0"/>
+    <line class="sym-passive" x1="156.0" y1="396.0" x2="180.0" y2="396.0"/>
+    <line class="sym-passive" x1="168.0" y1="396.0" x2="168.0" y2="414.0"/>
+    <text x="190.0" y="390.0" text-anchor="start" class="txt-ref">C1</text>
+    <text x="190.0" y="403.0" text-anchor="start" class="txt-val">10uF</text>
+  </g>
+  <g data-part="C2">
+    <line class="pin-line" x1="168.0" y1="534.0" x2="168.0" y2="516.0"/>
+    <line class="pin-line" x1="168.0" y1="578.0" x2="168.0" y2="596.0"/>
+    <line class="sym-passive" x1="168.0" y1="534.0" x2="168.0" y2="552.0"/>
+    <line class="sym-passive" x1="156.0" y1="552.0" x2="180.0" y2="552.0"/>
+    <line class="sym-passive" x1="156.0" y1="560.0" x2="180.0" y2="560.0"/>
+    <line class="sym-passive" x1="168.0" y1="560.0" x2="168.0" y2="578.0"/>
+    <text x="190.0" y="554.0" text-anchor="start" class="txt-ref">C2</text>
+    <text x="190.0" y="567.0" text-anchor="start" class="txt-val">22uF</text>
+  </g>
+  <g data-part="L1">
+    <line class="pin-line" x1="366.0" y1="116.0" x2="348.0" y2="116.0"/>
+    <line class="pin-line" x1="422.0" y1="116.0" x2="440.0" y2="116.0"/>
+    <path class="sym-passive" d="M 366.0 116.0 A 9.3 9.3 0 0 1 384.7 116.0 A 9.3 9.3 0 0 1 403.3 116.0 A 9.3 9.3 0 0 1 422.0 116.0"/>
+    <text x="394.0" y="94.0" text-anchor="middle" class="txt-ref">L1</text>
+    <text x="394.0" y="143.0" text-anchor="middle" class="txt-val">4.7uH</text>
+  </g>
+  <g data-part="D1">
+    <line class="pin-line" x1="412.0" y1="214.0" x2="412.0" y2="196.0"/>
+    <line class="pin-line" x1="412.0" y1="258.0" x2="412.0" y2="276.0"/>
+    <polygon class="sym-body" points="402.0,224.0 422.0,224.0 412.0,248.0"/>
+    <line class="sym-passive" x1="402.0" y1="248.0" x2="422.0" y2="248.0"/>
+    <text x="434.0" y="234.0" text-anchor="start" class="txt-ref">D1</text>
+    <text x="434.0" y="247.0" text-anchor="start" class="txt-val">B340A</text>
+  </g>
+  <g data-part="R1">
+    <line class="pin-line" x1="366.0" y1="392.0" x2="348.0" y2="392.0"/>
+    <line class="pin-line" x1="422.0" y1="392.0" x2="440.0" y2="392.0"/>
+    <rect class="sym-body" x="370.0" y="384.0" width="48.0" height="16.0" rx="2"/>
+    <text x="394.0" y="370.0" text-anchor="middle" class="txt-ref">R1</text>
+    <text x="394.0" y="419.0" text-anchor="middle" class="txt-val">10k</text>
+  </g>
+  <g data-part="R2">
+    <line class="pin-line" x1="412.0" y1="490.0" x2="412.0" y2="472.0"/>
+    <line class="pin-line" x1="412.0" y1="534.0" x2="412.0" y2="552.0"/>
+    <rect class="sym-body" x="404.0" y="494.0" width="16.0" height="36.0" rx="2"/>
+    <text x="434.0" y="510.0" text-anchor="start" class="txt-ref">R2</text>
+    <text x="434.0" y="523.0" text-anchor="start" class="txt-val">3.16k</text>
+  </g>
+  <text x="299.3" y="110.0" text-anchor="middle" class="txt-net">SW_NODE</text>
+  <text x="288.0" y="120.0" text-anchor="middle" class="txt-net">FB_NODE</text>
+</svg>

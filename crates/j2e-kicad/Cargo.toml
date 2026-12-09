@@ -1,0 +1,13 @@
+[package]
+name = "j2e-kicad"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Bidirectional KiCad (.kicad_sch <-> .mao) S-expression importer and exporter for J2E"
+
+[dependencies]
+j2e-core = { path = "../j2e-core" }
+indexmap.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_yaml.workspace = true

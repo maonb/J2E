@@ -1,0 +1,35 @@
+# Compiled Java files
+*.class
+*.jar
+*.war
+*.ear
+
+# Build output
+/target/
+/build/
+/out/
+/.gradle/
+
+# IDE files
+/.idea/
+*.iml
+/.classpath
+/.project
+/.settings/
+/.metadata/
+/.vscode/
+
+# Logs and temporary files
+*.log
+*.tmp
+*.swp
+*~
+
+# Local environment configuration
+.env
+.env.*
+!.env.example
+
+# Operating system files
+.DS_Store
+Thumbs.db

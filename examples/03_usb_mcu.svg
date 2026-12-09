@@ -1,0 +1,215 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1038" height="588" viewBox="0 0 1038 588">
+  <defs>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#1e293b" stroke-width="0.7"/>
+    </pattern>
+    <style>
+      .wire { fill: none; stroke: #38bdf8; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .wire-hs { fill: none; stroke: #f59e0b; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+      .wire-pwr { fill: none; stroke: #fb7185; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .pin-line { stroke: #94a3b8; stroke-width: 1.8; stroke-linecap: round; }
+      .sym-body { fill: #0f172a; stroke: #e2e8f0; stroke-width: 2; }
+      .sym-passive { fill: none; stroke: #e2e8f0; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .txt-ref { fill: #f8fafc; font-family: monospace; font-size: 12px; font-weight: bold; }
+      .txt-val { fill: #94a3b8; font-family: monospace; font-size: 10px; }
+      .txt-pin { fill: #cbd5e1; font-family: monospace; font-size: 9px; }
+      .txt-net { fill: #7dd3fc; font-family: monospace; font-size: 10px; }
+      .txt-rail { fill: #fda4af; font-family: monospace; font-size: 10px; font-weight: bold; }
+      .txt-gnd { fill: #86efac; font-family: monospace; font-size: 10px; font-weight: bold; }
+      .txt-title { fill: #e2e8f0; font-family: monospace; font-size: 14px; font-weight: bold; }
+    </style>
+  </defs>
+  <rect width="1038" height="588" fill="#0b1120"/>
+  <rect width="1038" height="588" fill="url(#grid)"/>
+  <rect x="8" y="8" width="1022" height="572" fill="none" stroke="#334155" stroke-width="1.5" rx="6"/>
+  <text x="20" y="30" class="txt-title">J2E Schematic — MCU_USB_SRAM_Bus</text>
+  <polyline class="wire-pwr" points="165.0,84.0 165.0,68.0" data-net="VBUS_5V"/>
+  <polyline class="wire-pwr" points="471.3,84.0 471.3,68.0" data-net="VCC_3V3"/>
+  <polyline class="wire-pwr" points="548.7,84.0 548.7,68.0" data-net="VCC_3V3"/>
+  <polyline class="wire-pwr" points="873.0,84.0 873.0,68.0" data-net="VCC_3V3"/>
+  <polyline class="wire-pwr" points="528.0,432.0 528.0,416.0" data-net="VCC_3V3"/>
+  <polyline class="wire-pwr" points="174.0,288.0 174.0,272.0" data-net="VCC_3V3"/>
+  <polyline class="wire-pwr" points="528.0,512.0 528.0,528.0" data-net="GND"/>
+  <polyline class="wire-pwr" points="174.0,368.0 174.0,384.0" data-net="GND"/>
+  <polyline class="wire-pwr" points="452.0,344.0 452.0,360.0" data-net="GND"/>
+  <polyline class="wire-pwr" points="510.0,344.0 510.0,360.0" data-net="GND"/>
+  <polyline class="wire-pwr" points="568.0,344.0 568.0,360.0" data-net="GND"/>
+  <polyline class="wire-pwr" points="873.0,344.0 873.0,360.0" data-net="GND"/>
+  <polyline class="wire-pwr" points="165.0,200.0 165.0,216.0" data-net="GND"/>
+  <polyline class="wire-hs" points="258.0,126.0 376.0,126.0" data-net="USB_DP"/>
+  <polyline class="wire-hs" points="258.0,150.0 376.0,150.0" data-net="USB_DN"/>
+  <polyline class="wire-hs" points="644.0,126.0 780.0,126.0" data-net="SRAM_DATA_0"/>
+  <polyline class="wire-hs" points="644.0,150.0 780.0,150.0" data-net="SRAM_DATA_1"/>
+  <polyline class="wire-hs" points="644.0,174.0 780.0,174.0" data-net="SRAM_DATA_2"/>
+  <polyline class="wire-hs" points="644.0,198.0 780.0,198.0" data-net="SRAM_DATA_3"/>
+  <polyline class="wire-hs" points="644.0,222.0 780.0,222.0" data-net="SRAM_DATA_4"/>
+  <polyline class="wire-hs" points="644.0,246.0 780.0,246.0" data-net="SRAM_DATA_5"/>
+  <polyline class="wire-hs" points="644.0,270.0 780.0,270.0" data-net="SRAM_DATA_6"/>
+  <polyline class="wire-hs" points="644.0,294.0 780.0,294.0" data-net="SRAM_DATA_7"/>
+  <g class="pwr-sym">
+    <polygon points="165.0,60.0 159.0,68.0 171.0,68.0" fill="none" stroke="#fb7185" stroke-width="1.8"/>
+    <text x="165.0" y="56.0" text-anchor="middle" class="txt-rail">VBUS_5V</text>
+  </g>
+  <g class="pwr-sym">
+    <polygon points="471.3,60.0 465.3,68.0 477.3,68.0" fill="none" stroke="#fb7185" stroke-width="1.8"/>
+    <text x="471.3" y="56.0" text-anchor="middle" class="txt-rail">VCC_3V3</text>
+  </g>
+  <g class="pwr-sym">
+    <polygon points="548.7,60.0 542.7,68.0 554.7,68.0" fill="none" stroke="#fb7185" stroke-width="1.8"/>
+    <text x="548.7" y="56.0" text-anchor="middle" class="txt-rail">VCC_3V3</text>
+  </g>
+  <g class="pwr-sym">
+    <polygon points="873.0,60.0 867.0,68.0 879.0,68.0" fill="none" stroke="#fb7185" stroke-width="1.8"/>
+    <text x="873.0" y="56.0" text-anchor="middle" class="txt-rail">VCC_3V3</text>
+  </g>
+  <g class="pwr-sym">
+    <polygon points="528.0,408.0 522.0,416.0 534.0,416.0" fill="none" stroke="#fb7185" stroke-width="1.8"/>
+    <text x="528.0" y="404.0" text-anchor="middle" class="txt-rail">VCC_3V3</text>
+  </g>
+  <g class="pwr-sym">
+    <polygon points="174.0,264.0 168.0,272.0 180.0,272.0" fill="none" stroke="#fb7185" stroke-width="1.8"/>
+    <text x="174.0" y="260.0" text-anchor="middle" class="txt-rail">VCC_3V3</text>
+  </g>
+  <g class="gnd-sym">
+    <line x1="519.0" y1="528.0" x2="537.0" y2="528.0" stroke="#86efac" stroke-width="2"/>
+    <line x1="522.0" y1="532.0" x2="534.0" y2="532.0" stroke="#86efac" stroke-width="1.8"/>
+    <line x1="525.0" y1="536.0" x2="531.0" y2="536.0" stroke="#86efac" stroke-width="1.6"/>
+    <text x="528.0" y="548.0" text-anchor="middle" class="txt-gnd">GND</text>
+  </g>
+  <g class="gnd-sym">
+    <line x1="165.0" y1="384.0" x2="183.0" y2="384.0" stroke="#86efac" stroke-width="2"/>
+    <line x1="168.0" y1="388.0" x2="180.0" y2="388.0" stroke="#86efac" stroke-width="1.8"/>
+    <line x1="171.0" y1="392.0" x2="177.0" y2="392.0" stroke="#86efac" stroke-width="1.6"/>
+    <text x="174.0" y="404.0" text-anchor="middle" class="txt-gnd">GND</text>
+  </g>
+  <g class="gnd-sym">
+    <line x1="443.0" y1="360.0" x2="461.0" y2="360.0" stroke="#86efac" stroke-width="2"/>
+    <line x1="446.0" y1="364.0" x2="458.0" y2="364.0" stroke="#86efac" stroke-width="1.8"/>
+    <line x1="449.0" y1="368.0" x2="455.0" y2="368.0" stroke="#86efac" stroke-width="1.6"/>
+    <text x="452.0" y="380.0" text-anchor="middle" class="txt-gnd">GND</text>
+  </g>
+  <g class="gnd-sym">
+    <line x1="501.0" y1="360.0" x2="519.0" y2="360.0" stroke="#86efac" stroke-width="2"/>
+    <line x1="504.0" y1="364.0" x2="516.0" y2="364.0" stroke="#86efac" stroke-width="1.8"/>
+    <line x1="507.0" y1="368.0" x2="513.0" y2="368.0" stroke="#86efac" stroke-width="1.6"/>
+    <text x="510.0" y="380.0" text-anchor="middle" class="txt-gnd">GND</text>
+  </g>
+  <g class="gnd-sym">
+    <line x1="559.0" y1="360.0" x2="577.0" y2="360.0" stroke="#86efac" stroke-width="2"/>
+    <line x1="562.0" y1="364.0" x2="574.0" y2="364.0" stroke="#86efac" stroke-width="1.8"/>
+    <line x1="565.0" y1="368.0" x2="571.0" y2="368.0" stroke="#86efac" stroke-width="1.6"/>
+    <text x="568.0" y="380.0" text-anchor="middle" class="txt-gnd">GND</text>
+  </g>
+  <g class="gnd-sym">
+    <line x1="864.0" y1="360.0" x2="882.0" y2="360.0" stroke="#86efac" stroke-width="2"/>
+    <line x1="867.0" y1="364.0" x2="879.0" y2="364.0" stroke="#86efac" stroke-width="1.8"/>
+    <line x1="870.0" y1="368.0" x2="876.0" y2="368.0" stroke="#86efac" stroke-width="1.6"/>
+    <text x="873.0" y="380.0" text-anchor="middle" class="txt-gnd">GND</text>
+  </g>
+  <g class="gnd-sym">
+    <line x1="156.0" y1="216.0" x2="174.0" y2="216.0" stroke="#86efac" stroke-width="2"/>
+    <line x1="159.0" y1="220.0" x2="171.0" y2="220.0" stroke="#86efac" stroke-width="1.8"/>
+    <line x1="162.0" y1="224.0" x2="168.0" y2="224.0" stroke="#86efac" stroke-width="1.6"/>
+    <text x="165.0" y="236.0" text-anchor="middle" class="txt-gnd">GND</text>
+  </g>
+  <g data-part="J1">
+    <line class="pin-line" x1="240.0" y1="126.0" x2="258.0" y2="126.0"/>
+    <line class="pin-line" x1="240.0" y1="150.0" x2="258.0" y2="150.0"/>
+    <line class="pin-line" x1="165.0" y1="102.0" x2="165.0" y2="84.0"/>
+    <line class="pin-line" x1="165.0" y1="182.0" x2="165.0" y2="200.0"/>
+    <rect class="sym-body" x="90.0" y="102.0" width="150.0" height="80.0" rx="4"/>
+    <text x="235.0" y="129.0" text-anchor="end" class="txt-pin">DP</text>
+    <text x="235.0" y="153.0" text-anchor="end" class="txt-pin">DN</text>
+    <text x="165.0" y="113.0" text-anchor="middle" class="txt-pin">VBUS</text>
+    <text x="165.0" y="178.0" text-anchor="middle" class="txt-pin">GND</text>
+    <text x="165.0" y="78.0" text-anchor="middle" class="txt-ref">J1</text>
+  </g>
+  <g data-part="C2">
+    <line class="pin-line" x1="174.0" y1="306.0" x2="174.0" y2="288.0"/>
+    <line class="pin-line" x1="174.0" y1="350.0" x2="174.0" y2="368.0"/>
+    <line class="sym-passive" x1="174.0" y1="306.0" x2="174.0" y2="324.0"/>
+    <line class="sym-passive" x1="162.0" y1="324.0" x2="186.0" y2="324.0"/>
+    <line class="sym-passive" x1="162.0" y1="332.0" x2="186.0" y2="332.0"/>
+    <line class="sym-passive" x1="174.0" y1="332.0" x2="174.0" y2="350.0"/>
+    <text x="196.0" y="326.0" text-anchor="start" class="txt-ref">C2</text>
+    <text x="196.0" y="339.0" text-anchor="start" class="txt-val">100nF</text>
+  </g>
+  <g data-part="U1">
+    <line class="pin-line" x1="394.0" y1="126.0" x2="376.0" y2="126.0"/>
+    <line class="pin-line" x1="394.0" y1="150.0" x2="376.0" y2="150.0"/>
+    <line class="pin-line" x1="626.0" y1="126.0" x2="644.0" y2="126.0"/>
+    <line class="pin-line" x1="626.0" y1="150.0" x2="644.0" y2="150.0"/>
+    <line class="pin-line" x1="626.0" y1="174.0" x2="644.0" y2="174.0"/>
+    <line class="pin-line" x1="626.0" y1="198.0" x2="644.0" y2="198.0"/>
+    <line class="pin-line" x1="626.0" y1="222.0" x2="644.0" y2="222.0"/>
+    <line class="pin-line" x1="626.0" y1="246.0" x2="644.0" y2="246.0"/>
+    <line class="pin-line" x1="626.0" y1="270.0" x2="644.0" y2="270.0"/>
+    <line class="pin-line" x1="626.0" y1="294.0" x2="644.0" y2="294.0"/>
+    <line class="pin-line" x1="471.3" y1="102.0" x2="471.3" y2="84.0"/>
+    <line class="pin-line" x1="548.7" y1="102.0" x2="548.7" y2="84.0"/>
+    <line class="pin-line" x1="452.0" y1="326.0" x2="452.0" y2="344.0"/>
+    <line class="pin-line" x1="510.0" y1="326.0" x2="510.0" y2="344.0"/>
+    <line class="pin-line" x1="568.0" y1="326.0" x2="568.0" y2="344.0"/>
+    <rect class="sym-body" x="394.0" y="102.0" width="232.0" height="224.0" rx="4"/>
+    <text x="399.0" y="129.0" text-anchor="start" class="txt-pin">USB_DP</text>
+    <text x="399.0" y="153.0" text-anchor="start" class="txt-pin">USB_DN</text>
+    <text x="621.0" y="129.0" text-anchor="end" class="txt-pin">D0</text>
+    <text x="621.0" y="153.0" text-anchor="end" class="txt-pin">D1</text>
+    <text x="621.0" y="177.0" text-anchor="end" class="txt-pin">D2</text>
+    <text x="621.0" y="201.0" text-anchor="end" class="txt-pin">D3</text>
+    <text x="621.0" y="225.0" text-anchor="end" class="txt-pin">D4</text>
+    <text x="621.0" y="249.0" text-anchor="end" class="txt-pin">D5</text>
+    <text x="621.0" y="273.0" text-anchor="end" class="txt-pin">D6</text>
+    <text x="621.0" y="297.0" text-anchor="end" class="txt-pin">D7</text>
+    <text x="471.3" y="113.0" text-anchor="middle" class="txt-pin">VDD1</text>
+    <text x="548.7" y="113.0" text-anchor="middle" class="txt-pin">VDD2</text>
+    <text x="452.0" y="322.0" text-anchor="middle" class="txt-pin">GND1</text>
+    <text x="510.0" y="322.0" text-anchor="middle" class="txt-pin">GND2</text>
+    <text x="568.0" y="322.0" text-anchor="middle" class="txt-pin">EPAD</text>
+    <text x="510.0" y="78.0" text-anchor="middle" class="txt-ref">U1</text>
+  </g>
+  <g data-part="C1">
+    <line class="pin-line" x1="528.0" y1="450.0" x2="528.0" y2="432.0"/>
+    <line class="pin-line" x1="528.0" y1="494.0" x2="528.0" y2="512.0"/>
+    <line class="sym-passive" x1="528.0" y1="450.0" x2="528.0" y2="468.0"/>
+    <line class="sym-passive" x1="516.0" y1="468.0" x2="540.0" y2="468.0"/>
+    <line class="sym-passive" x1="516.0" y1="476.0" x2="540.0" y2="476.0"/>
+    <line class="sym-passive" x1="528.0" y1="476.0" x2="528.0" y2="494.0"/>
+    <text x="550.0" y="470.0" text-anchor="start" class="txt-ref">C1</text>
+    <text x="550.0" y="483.0" text-anchor="start" class="txt-val">100nF</text>
+  </g>
+  <g data-part="U2">
+    <line class="pin-line" x1="798.0" y1="126.0" x2="780.0" y2="126.0"/>
+    <line class="pin-line" x1="798.0" y1="150.0" x2="780.0" y2="150.0"/>
+    <line class="pin-line" x1="798.0" y1="174.0" x2="780.0" y2="174.0"/>
+    <line class="pin-line" x1="798.0" y1="198.0" x2="780.0" y2="198.0"/>
+    <line class="pin-line" x1="798.0" y1="222.0" x2="780.0" y2="222.0"/>
+    <line class="pin-line" x1="798.0" y1="246.0" x2="780.0" y2="246.0"/>
+    <line class="pin-line" x1="798.0" y1="270.0" x2="780.0" y2="270.0"/>
+    <line class="pin-line" x1="798.0" y1="294.0" x2="780.0" y2="294.0"/>
+    <line class="pin-line" x1="873.0" y1="102.0" x2="873.0" y2="84.0"/>
+    <line class="pin-line" x1="873.0" y1="326.0" x2="873.0" y2="344.0"/>
+    <rect class="sym-body" x="798.0" y="102.0" width="150.0" height="224.0" rx="4"/>
+    <text x="803.0" y="129.0" text-anchor="start" class="txt-pin">D0</text>
+    <text x="803.0" y="153.0" text-anchor="start" class="txt-pin">D1</text>
+    <text x="803.0" y="177.0" text-anchor="start" class="txt-pin">D2</text>
+    <text x="803.0" y="201.0" text-anchor="start" class="txt-pin">D3</text>
+    <text x="803.0" y="225.0" text-anchor="start" class="txt-pin">D4</text>
+    <text x="803.0" y="249.0" text-anchor="start" class="txt-pin">D5</text>
+    <text x="803.0" y="273.0" text-anchor="start" class="txt-pin">D6</text>
+    <text x="803.0" y="297.0" text-anchor="start" class="txt-pin">D7</text>
+    <text x="873.0" y="113.0" text-anchor="middle" class="txt-pin">VDD</text>
+    <text x="873.0" y="322.0" text-anchor="middle" class="txt-pin">GND</text>
+    <text x="873.0" y="78.0" text-anchor="middle" class="txt-ref">U2</text>
+  </g>
+  <text x="317.0" y="121.0" text-anchor="middle" class="txt-net">USB_DP</text>
+  <text x="317.0" y="145.0" text-anchor="middle" class="txt-net">USB_DN</text>
+  <text x="712.0" y="121.0" text-anchor="middle" class="txt-net">SRAM_DATA_0</text>
+  <text x="712.0" y="145.0" text-anchor="middle" class="txt-net">SRAM_DATA_1</text>
+  <text x="712.0" y="169.0" text-anchor="middle" class="txt-net">SRAM_DATA_2</text>
+  <text x="712.0" y="193.0" text-anchor="middle" class="txt-net">SRAM_DATA_3</text>
+  <text x="712.0" y="217.0" text-anchor="middle" class="txt-net">SRAM_DATA_4</text>
+  <text x="712.0" y="241.0" text-anchor="middle" class="txt-net">SRAM_DATA_5</text>
+  <text x="712.0" y="265.0" text-anchor="middle" class="txt-net">SRAM_DATA_6</text>
+  <text x="712.0" y="289.0" text-anchor="middle" class="txt-net">SRAM_DATA_7</text>
+</svg>

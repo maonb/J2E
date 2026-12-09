@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320" viewBox="0 0 480 320">
+  <defs>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#1e293b" stroke-width="0.7"/>
+    </pattern>
+    <style>
+      .wire { fill: none; stroke: #38bdf8; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .wire-hs { fill: none; stroke: #f59e0b; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+      .wire-pwr { fill: none; stroke: #fb7185; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .pin-line { stroke: #94a3b8; stroke-width: 1.8; stroke-linecap: round; }
+      .sym-body { fill: #0f172a; stroke: #e2e8f0; stroke-width: 2; }
+      .sym-passive { fill: none; stroke: #e2e8f0; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .txt-ref { fill: #f8fafc; font-family: monospace; font-size: 12px; font-weight: bold; }
+      .txt-val { fill: #94a3b8; font-family: monospace; font-size: 10px; }
+      .txt-pin { fill: #cbd5e1; font-family: monospace; font-size: 9px; }
+      .txt-net { fill: #7dd3fc; font-family: monospace; font-size: 10px; }
+      .txt-rail { fill: #fda4af; font-family: monospace; font-size: 10px; font-weight: bold; }
+      .txt-gnd { fill: #86efac; font-family: monospace; font-size: 10px; font-weight: bold; }
+      .txt-title { fill: #e2e8f0; font-family: monospace; font-size: 14px; font-weight: bold; }
+    </style>
+  </defs>
+  <rect width="480" height="320" fill="#0b1120"/>
+  <rect width="480" height="320" fill="url(#grid)"/>
+  <rect x="8" y="8" width="464" height="304" fill="none" stroke="#334155" stroke-width="1.5" rx="6"/>
+  <text x="20" y="30" class="txt-title">J2E Schematic — LED_Indicator_5V</text>
+  <polyline class="wire-pwr" points="72.0,116.0 62.0,116.0 62.0,100.0" data-net="VCC_5V"/>
+  <polyline class="wire" points="164.0,116.0 206.0,116.0 206.0,84.0 318.0,84.0" data-net="LED_ANODE"/>
+  <polyline class="wire-pwr" points="318.0,164.0 318.0,180.0" data-net="GND"/>
+  <g class="pwr-sym">
+    <polygon points="62.0,92.0 56.0,100.0 68.0,100.0" fill="none" stroke="#fb7185" stroke-width="1.8"/>
+    <text x="62.0" y="88.0" text-anchor="middle" class="txt-rail">VCC_5V</text>
+  </g>
+  <g class="gnd-sym">
+    <line x1="309.0" y1="180.0" x2="327.0" y2="180.0" stroke="#86efac" stroke-width="2"/>
+    <line x1="312.0" y1="184.0" x2="324.0" y2="184.0" stroke="#86efac" stroke-width="1.8"/>
+    <line x1="315.0" y1="188.0" x2="321.0" y2="188.0" stroke="#86efac" stroke-width="1.6"/>
+    <text x="318.0" y="200.0" text-anchor="middle" class="txt-gnd">GND</text>
+  </g>
+  <g data-part="R1">
+    <line class="pin-line" x1="90.0" y1="116.0" x2="72.0" y2="116.0"/>
+    <line class="pin-line" x1="146.0" y1="116.0" x2="164.0" y2="116.0"/>
+    <rect class="sym-body" x="94.0" y="108.0" width="48.0" height="16.0" rx="2"/>
+    <text x="118.0" y="94.0" text-anchor="middle" class="txt-ref">R1</text>
+    <text x="118.0" y="143.0" text-anchor="middle" class="txt-val">330</text>
+  </g>
+  <g data-part="D1">
+    <line class="pin-line" x1="318.0" y1="102.0" x2="318.0" y2="84.0"/>
+    <line class="pin-line" x1="318.0" y1="146.0" x2="318.0" y2="164.0"/>
+    <polygon class="sym-body" points="308.0,112.0 328.0,112.0 318.0,136.0"/>
+    <line class="sym-passive" x1="308.0" y1="136.0" x2="328.0" y2="136.0"/>
+    <text x="340.0" y="122.0" text-anchor="start" class="txt-ref">D1</text>
+    <text x="340.0" y="135.0" text-anchor="start" class="txt-val">Green</text>
+  </g>
+  <text x="241.0" y="111.0" text-anchor="middle" class="txt-net">LED_ANODE</text>
+</svg>
