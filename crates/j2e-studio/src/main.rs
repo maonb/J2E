@@ -533,7 +533,82 @@ fn in_viewport(x: f32, y: f32, vp_w: f32, vp_h: f32) -> bool {
     (-140.0..=vp_w + 140.0).contains(&x) && (-60.0..=vp_h + 60.0).contains(&y)
 }
 
-fn symbol_text_overlays(s: &StudioState, sym: &PlacedSymbol, vp_w: f32, vp_h: f32, out: &mut Vec<El>) {
+/// Screen-space 2D collision-avoidance placer ensuring text labels never overlap
+/// component bodies or each other.
+struct LabelPlacer {
+    bodies: Vec<[f32; 4]>,
+    labels: Vec<[f32; 4]>,
+}
+
+impl LabelPlacer {
+    fn new() -> Self {
+        Self {
+            bodies: Vec::new(),
+            labels: Vec::new(),
+        }
+    }
+
+    fn rects_overlap(a: [f32; 4], b: [f32; 4], pad: f32) -> bool {
+        a[0] - pad < b[0] + b[2]
+            && a[0] + a[2] + pad > b[0]
+            && a[1] - pad < b[1] + b[3]
+            && a[1] + a[3] + pad > b[1]
+    }
+
+    fn reserve_body(&mut self, x: f32, y: f32, w: f32, h: f32) {
+        self.bodies.push([x, y, w.max(1.0), h.max(1.0)]);
+    }
+
+    fn try_place(
+        &mut self,
+        candidates: &[(f32, f32)],
+        w: f32,
+        h: f32,
+        avoid_bodies: bool,
+    ) -> Option<(f32, f32)> {
+        for &(cx, cy) in candidates {
+            let rect = [cx, cy, w, h];
+            let hits_label = self.labels.iter().any(|&l| Self::rects_overlap(rect, l, 2.0));
+            if hits_label {
+                continue;
+            }
+            if avoid_bodies && self.bodies.iter().any(|&b| Self::rects_overlap(rect, b, 2.0)) {
+                continue;
+            }
+            self.labels.push(rect);
+            return Some((cx, cy));
+        }
+        None
+    }
+}
+
+fn estimate_text_size(s: &str, font_size: f32) -> (f32, f32) {
+    let chars = s.chars().count().max(1) as f32;
+    (chars * font_size * 0.62 + 6.0, font_size * 1.25 + 2.0)
+}
+
+fn truncate_label(s: &str, max_chars: usize) -> String {
+    if max_chars < 3 {
+        return String::new();
+    }
+    let count = s.chars().count();
+    if count <= max_chars {
+        s.to_string()
+    } else {
+        let mut out: String = s.chars().take(max_chars - 1).collect();
+        out.push('…');
+        out
+    }
+}
+
+fn symbol_text_overlays(
+    s: &StudioState,
+    sym: &PlacedSymbol,
+    vp_w: f32,
+    vp_h: f32,
+    placer: &mut LabelPlacer,
+    out: &mut Vec<El>,
+) {
     let pal = palette(s);
     let r = sym.bounds;
     let [x, y] = s.world_to_screen(r.x, r.y);
@@ -547,56 +622,145 @@ fn symbol_text_overlays(s: &StudioState, sym: &PlacedSymbol, vp_w: f32, vp_h: f3
     let spotlight = is_spotlight_active(s);
     let focused = is_part_focused(s, &sym.refdes);
     let is_hovered = s.hovered_part.as_deref() == Some(sym.refdes.as_str());
-    let alpha = if spotlight && !focused && !is_hovered { 0.30 } else { 1.0 };
+    let is_selected = s.selected_part.as_deref() == Some(sym.refdes.as_str());
+    let alpha = if spotlight && !focused && !is_hovered { 0.48 } else { 1.0 };
 
-    if z < 0.22 && !matches!(sym.kind, SymbolKind::IcBox | SymbolKind::Connector) && !(spotlight && focused) {
+    if z < 0.20 && !matches!(sym.kind, SymbolKind::IcBox | SymbolKind::Connector) && !is_selected && !(spotlight && focused) {
         return;
     }
 
-    let (lx, ref_y, val_y) = if sym.orientation == Orientation::Vertical {
-        (x + w + 7.0 * z, y + h * 0.5 - 12.0 * z, y + h * 0.5 + 2.0 * z)
+    // 1. Refdes label (collision-free against all bodies & other labels)
+    let ref_fs = (11.5 * z).clamp(8.0, 20.0);
+    let (rw, rh) = estimate_text_size(&sym.refdes, ref_fs);
+    let ref_candidates: [(f32, f32); 4] = if sym.orientation == Orientation::Vertical {
+        [
+            (x + w + 6.0 * z, y + h * 0.5 - rh - 1.0),
+            (x - rw - 6.0 * z, y + h * 0.5 - rh - 1.0),
+            (x + (w - rw) * 0.5, y - rh - 4.0),
+            (x + (w - rw) * 0.5, y + h + 4.0),
+        ]
     } else if matches!(sym.kind, SymbolKind::IcBox | SymbolKind::Connector) {
-        (x + 4.0 * z, y - 30.0 * z, y - 16.0 * z)
+        [
+            (x + 2.0, y - rh - 4.0),
+            (x + 2.0, y + h + 4.0),
+            (x + (w - rw) * 0.5, y - rh - 16.0),
+            (x + w + 6.0, y),
+        ]
     } else {
-        (x + 4.0 * z, y - 16.0 * z, y + h + 4.0 * z)
+        [
+            (x + 2.0, y - rh - 4.0),
+            (x + 2.0, y + h + 4.0),
+            (x + w + 6.0, y + (h - rh) * 0.5),
+            (x - rw - 6.0, y + (h - rh) * 0.5),
+        ]
     };
 
-    out.push(
-        el().absolute(lx, ref_y)
-            .child(text(sym.refdes.clone()).font(mono_bold((12.0 * z).clamp(7.5, 22.0))).color(with_alpha(pal.txt_primary, alpha))),
-    );
-    if z >= 0.35 || (spotlight && focused) {
+    let ref_pos = placer.try_place(&ref_candidates, rw, rh, true);
+    if let Some((rx, ry)) = ref_pos {
+        out.push(
+            el().absolute(rx, ry)
+                .px(2.5)
+                .py(0.5)
+                .radius(3.0)
+                .fill(with_alpha(pal.bg_app, if spotlight && !focused { 0.35 } else { 0.80 }))
+                .child(
+                    text(sym.refdes.clone())
+                        .font(mono_bold(ref_fs))
+                        .color(with_alpha(if is_selected { pal.wire_highlight } else { pal.txt_primary }, alpha)),
+                ),
+        );
+    }
+
+    // 2. Value label (truncated & collision-free) or IC header role
+    if z >= 0.38 || is_selected || (spotlight && focused) {
         if let Some(val) = &sym.value {
-            out.push(
-                el().absolute(lx, val_y)
-                    .child(text(val.clone()).font(mono((10.0 * z).clamp(7.0, 18.0))).color(with_alpha(pal.txt_muted, alpha))),
-            );
-        } else if let Some(role) = &sym.role {
-            if matches!(sym.kind, SymbolKind::IcBox | SymbolKind::Connector) {
+            let val_fs = (9.5 * z).clamp(7.5, 16.0);
+            let max_c = if is_selected { 24 } else { 16 };
+            let val_txt = truncate_label(val, max_c);
+            let (vw, vh) = estimate_text_size(&val_txt, val_fs);
+            let val_candidates: [(f32, f32); 4] = if let Some((rx, ry)) = ref_pos {
+                if sym.orientation == Orientation::Vertical {
+                    [
+                        (rx, ry + rh + 1.0),
+                        (x + w + 6.0 * z, y + h * 0.5 + 2.0),
+                        (x - vw - 6.0 * z, y + h * 0.5 + 2.0),
+                        (x + (w - vw) * 0.5, y + h + 4.0),
+                    ]
+                } else if matches!(sym.kind, SymbolKind::IcBox | SymbolKind::Connector) {
+                    [
+                        (rx + rw + 6.0, ry + (rh - vh) * 0.5),
+                        (x + 2.0, y + h + 4.0),
+                        (rx, ry - vh - 2.0),
+                        (x + w + 6.0, y + rh + 4.0),
+                    ]
+                } else {
+                    [
+                        (x + 2.0, y + h + 4.0),
+                        (rx, ry - vh - 2.0),
+                        (rx + rw + 6.0, ry),
+                        (x + w + 6.0, y + h * 0.5),
+                    ]
+                }
+            } else {
+                [
+                    (x + 2.0, y + h + 4.0),
+                    (x + w + 6.0, y + h * 0.5),
+                    (x + 2.0, y - vh - 4.0),
+                    (x - vw - 6.0, y + h * 0.5),
+                ]
+            };
+            if let Some((vx, vy)) = placer.try_place(&val_candidates, vw, vh, true) {
                 out.push(
-                    el().absolute(x + 6.0 * z, y + 1.0 * z)
-                        .child(text(role.clone()).font(mono((9.0 * z).clamp(7.0, 14.0))).color(with_alpha(pal.wire_sig, alpha))),
+                    el().absolute(vx, vy)
+                        .px(2.5)
+                        .py(0.5)
+                        .radius(3.0)
+                        .fill(with_alpha(pal.bg_app, if spotlight && !focused { 0.35 } else { 0.78 }))
+                        .child(text(val_txt).font(mono(val_fs)).color(with_alpha(pal.txt_muted, alpha))),
                 );
+            }
+        } else if let Some(role) = &sym.role {
+            if matches!(sym.kind, SymbolKind::IcBox | SymbolKind::Connector) && w >= 54.0 {
+                let role_fs = (8.8 * z).clamp(7.0, 13.0);
+                let max_chars = (((w - 10.0 * z) / (role_fs * 0.62)).floor() as usize).clamp(3, 28);
+                let role_txt = truncate_label(role, max_chars);
+                let (rw_r, rh_r) = estimate_text_size(&role_txt, role_fs);
+                if let Some((hx, hy)) = placer.try_place(&[(x + 5.0 * z, y + 1.5 * z)], rw_r, rh_r, false) {
+                    out.push(
+                        el().absolute(hx, hy)
+                            .child(text(role_txt).font(mono(role_fs)).color(with_alpha(pal.wire_sig, alpha))),
+                    );
+                }
             }
         }
     }
 
+    // 3. Pin names inside IC / Connector bodies (clamped & collision-free with each other)
     if matches!(sym.kind, SymbolKind::IcBox | SymbolKind::Connector) && s.zoom >= 0.55 {
+        let pin_fs = (8.8 * z).clamp(7.0, 14.0);
+        let max_lr_chars = (((w * 0.43) / (pin_fs * 0.62)).floor() as usize).clamp(3, 18);
         for pin in &sym.pins {
             let [px, py] = s.world_to_screen(pin.body_pt.x, pin.body_pt.y);
             if !in_viewport(px, py, vp_w, vp_h) {
                 continue;
             }
-            let (tx, ty) = match pin.side {
-                PinSide::Left => (px + 5.0 * z, py - 6.0 * z),
-                PinSide::Right => (px - (pin.name.len() as f32 * 5.8 + 6.0) * z, py - 6.0 * z),
-                PinSide::Top => (px - (pin.name.len() as f32 * 2.8) * z, py + 15.0 * z),
-                PinSide::Bottom => (px - (pin.name.len() as f32 * 2.8) * z, py - 14.0 * z),
+            let pname = match pin.side {
+                PinSide::Left | PinSide::Right => truncate_label(&pin.name, max_lr_chars),
+                PinSide::Top | PinSide::Bottom => truncate_label(&pin.name, 10),
             };
-            out.push(
-                el().absolute(tx, ty)
-                    .child(text(pin.name.clone()).font(mono((9.0 * z).clamp(7.0, 15.0))).color(with_alpha(pal.txt_pin, alpha))),
-            );
+            let (pw, ph) = estimate_text_size(&pname, pin_fs);
+            let (tx, ty) = match pin.side {
+                PinSide::Left => (px + 4.0 * z, py - ph * 0.5),
+                PinSide::Right => (px - pw + 2.0 - 4.0 * z, py - ph * 0.5),
+                PinSide::Top => (px - (pw - 6.0) * 0.5, py + 15.0 * z),
+                PinSide::Bottom => (px - (pw - 6.0) * 0.5, py - ph - 3.0 * z),
+            };
+            if let Some((fx, fy)) = placer.try_place(&[(tx, ty)], pw - 4.0, ph - 1.0, false) {
+                out.push(
+                    el().absolute(fx, fy)
+                        .child(text(pname).font(mono(pin_fs)).color(with_alpha(pal.txt_pin, alpha))),
+                );
+            }
         }
     }
 }
@@ -1816,8 +1980,21 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
     let mut overlays: Vec<El> = Vec::new();
     let spotlight = is_spotlight_active(s);
     if let Some(scene) = &s.scene {
+        let mut label_placer = LabelPlacer::new();
+        // Reserve every visible component body so external labels never draw over shapes.
         for sym in &scene.symbols {
-            symbol_text_overlays(s, sym, canvas_w, canvas_h, &mut overlays);
+            let [sx, sy] = s.world_to_screen(sym.bounds.x, sym.bounds.y);
+            if in_viewport(sx, sy, canvas_w, canvas_h) {
+                label_placer.reserve_body(
+                    sx,
+                    sy,
+                    sym.bounds.width as f32 * s.zoom,
+                    sym.bounds.height as f32 * s.zoom,
+                );
+            }
+        }
+        for sym in &scene.symbols {
+            symbol_text_overlays(s, sym, canvas_w, canvas_h, &mut label_placer, &mut overlays);
         }
         if s.zoom >= 0.35 || spotlight {
             for rs in &scene.rail_symbols {
@@ -1832,19 +2009,41 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                 let is_sel = s.selected_net.as_deref() == Some(rs.rail_name.as_str());
                 let alpha = if spotlight && !focused { 0.45 } else { 1.0 };
                 let z = s.zoom;
-                let (ty, col_txt) = if rs.is_ground {
-                    (ry + 10.0 * z, if is_sel { pal.wire_highlight } else { pal.wire_gnd })
+                let fs = (9.2 * z).clamp(7.0, 14.0);
+                let rtxt = truncate_label(&rs.rail_name, 14);
+                let (rw, rh) = estimate_text_size(&rtxt, fs);
+                let col_txt = if rs.is_ground {
+                    if is_sel { pal.wire_highlight } else { pal.wire_gnd }
+                } else if is_sel {
+                    pal.wire_highlight
                 } else {
-                    (ry - 24.0 * z, if is_sel { pal.wire_highlight } else { pal.wire_pwr })
+                    pal.wire_pwr
                 };
-                overlays.push(
-                    el().absolute(rx - (rs.rail_name.len() as f32 * 3.1 + 3.0) * z, ty)
-                        .px(3.0)
-                        .py(1.0)
-                        .radius(3.0)
-                        .fill(with_alpha(pal.bg_app, if spotlight && !focused { 0.35 } else { 0.85 }))
-                        .child(text(rs.rail_name.clone()).font(mono_bold((9.5 * z).clamp(7.0, 15.0))).color(with_alpha(col_txt, alpha))),
-                );
+                let candidates: [(f32, f32); 4] = if rs.is_ground {
+                    [
+                        (rx - rw * 0.5, ry + 10.0 * z),
+                        (rx + 10.0 * z, ry + 2.0),
+                        (rx - rw - 10.0 * z, ry + 2.0),
+                        (rx - rw * 0.5, ry + 10.0 * z + rh + 2.0),
+                    ]
+                } else {
+                    [
+                        (rx - rw * 0.5, ry - 10.0 * z - rh),
+                        (rx + 10.0 * z, ry - rh * 0.5 - 4.0 * z),
+                        (rx - rw - 10.0 * z, ry - rh * 0.5 - 4.0 * z),
+                        (rx - rw * 0.5, ry - 12.0 * z - rh * 2.0),
+                    ]
+                };
+                if let Some((tx, ty)) = label_placer.try_place(&candidates, rw, rh, true) {
+                    overlays.push(
+                        el().absolute(tx, ty)
+                            .px(3.0)
+                            .py(1.0)
+                            .radius(3.0)
+                            .fill(with_alpha(pal.bg_app, if spotlight && !focused { 0.35 } else { 0.88 }))
+                            .child(text(rtxt).font(mono_bold(fs)).color(with_alpha(col_txt, alpha))),
+                    );
+                }
             }
             for lbl in &scene.labels {
                 let [lx, ly] = s.world_to_screen(lbl.pos.x, lbl.pos.y);
@@ -1858,31 +2057,39 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                 let is_sel = s.selected_net.as_deref() == Some(lbl.net.as_str());
                 let alpha = if spotlight && !focused { 0.45 } else { 1.0 };
                 let z = s.zoom;
-                let txt = if lbl.is_flag {
+                let fs = (9.2 * z).clamp(7.0, 14.0);
+                let raw_txt = if lbl.is_flag {
                     format!("[{}]", lbl.net)
                 } else {
                     lbl.net.clone()
                 };
-                let mut pill = el()
-                    .absolute(lx - (txt.len() as f32 * 2.8 + 4.0) * z, ly - 13.0 * z)
-                    .px(4.0)
-                    .py(1.0)
-                    .radius(3.0)
-                    .fill(with_alpha(pal.bg_app, if spotlight && !focused { 0.4 } else { 0.88 }));
-                if is_sel {
-                    pill = pill.border(1.0, pal.wire_highlight);
+                let txt = truncate_label(&raw_txt, if is_sel { 26 } else { 18 });
+                let (lw, lh) = estimate_text_size(&txt, fs);
+                let candidates: [(f32, f32); 5] = [
+                    (lx - lw * 0.5, ly - lh - 3.0),
+                    (lx - lw * 0.5, ly + 5.0),
+                    (lx + 8.0, ly - lh * 0.5),
+                    (lx - lw - 8.0, ly - lh * 0.5),
+                    (lx - lw * 0.5, ly - lh * 2.0 - 4.0),
+                ];
+                if let Some((tx, ty)) = label_placer.try_place(&candidates, lw, lh, true) {
+                    let mut pill = el()
+                        .absolute(tx, ty)
+                        .px(4.0)
+                        .py(1.0)
+                        .radius(3.0)
+                        .fill(with_alpha(pal.bg_app, if spotlight && !focused { 0.4 } else { 0.90 }));
+                    if is_sel {
+                        pill = pill.border(1.0, pal.wire_highlight);
+                    }
+                    overlays.push(
+                        pill.child(
+                            text(txt)
+                                .font(if is_sel { mono_bold(fs) } else { mono(fs) })
+                                .color(with_alpha(if is_sel { pal.wire_highlight } else { pal.wire_sig }, alpha)),
+                        ),
+                    );
                 }
-                overlays.push(
-                    pill.child(
-                        text(txt)
-                            .font(if is_sel {
-                                mono_bold((9.5 * z).clamp(7.5, 15.0))
-                            } else {
-                                mono((9.5 * z).clamp(7.0, 15.0))
-                            })
-                            .color(with_alpha(if is_sel { pal.wire_highlight } else { pal.wire_sig }, alpha)),
-                    ),
-                );
             }
         }
     }
