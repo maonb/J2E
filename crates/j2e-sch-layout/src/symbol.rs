@@ -22,22 +22,59 @@ pub struct SymbolTemplate {
 }
 
 impl SymbolTemplate {
-    /// Total bounding box width including pin stubs.
+    /// Extra horizontal clearance needed on the right for Refdes/Value text on vertical passives.
+    pub fn label_right_clearance(&self) -> f64 {
+        if self.orientation == Orientation::Vertical {
+            let max_chars = self
+                .refdes
+                .len()
+                .max(self.value.as_deref().map_or(0, str::len))
+                .min(16);
+            (max_chars as f64 * 6.8 + 14.0).max(48.0)
+        } else {
+            0.0
+        }
+    }
+
+    /// Extra vertical clearance above body for top pins, power rail symbols, and Refdes/Value text.
+    pub fn clearance_top(&self) -> f64 {
+        let has_top = self.local_pins.iter().any(|p| p.1 == PinSide::Top);
+        let pin_and_rail = if has_top { PIN_LEN + 40.0 } else { 0.0 };
+        let label_h = match self.kind {
+            SymbolKind::IcBox | SymbolKind::Connector => 38.0,
+            _ if self.orientation == Orientation::Horizontal => 24.0,
+            _ => 8.0,
+        };
+        pin_and_rail.max(label_h)
+    }
+
+    /// Extra vertical clearance below body for bottom pins, GND symbols, and Value text.
+    pub fn clearance_bottom(&self) -> f64 {
+        let has_bottom = self.local_pins.iter().any(|p| p.1 == PinSide::Bottom);
+        let pin_and_rail = if has_bottom { PIN_LEN + 36.0 } else { 0.0 };
+        let label_h = if self.orientation == Orientation::Horizontal
+            && !matches!(self.kind, SymbolKind::IcBox | SymbolKind::Connector)
+        {
+            22.0
+        } else {
+            8.0
+        };
+        pin_and_rail.max(label_h)
+    }
+
+    /// Total bounding box width including pin stubs and side label clearance.
     pub fn total_width(&self) -> f64 {
         let has_left = self.local_pins.iter().any(|p| p.1 == PinSide::Left);
         let has_right = self.local_pins.iter().any(|p| p.1 == PinSide::Right);
         self.body_width
             + if has_left { PIN_LEN } else { 0.0 }
             + if has_right { PIN_LEN } else { 0.0 }
+            + self.label_right_clearance()
     }
 
-    /// Total bounding box height including pin stubs.
+    /// Total bounding box height including pin stubs, rail symbols, and label clearance.
     pub fn total_height(&self) -> f64 {
-        let has_top = self.local_pins.iter().any(|p| p.1 == PinSide::Top);
-        let has_bottom = self.local_pins.iter().any(|p| p.1 == PinSide::Bottom);
-        self.body_height
-            + if has_top { PIN_LEN } else { 0.0 }
-            + if has_bottom { PIN_LEN } else { 0.0 }
+        self.body_height + self.clearance_top() + self.clearance_bottom()
     }
 
     /// Instantiate this template with body top-left placed at `(bx, by)`.
@@ -342,13 +379,26 @@ pub fn build_symbol_template(
     let max_lr = left_pins.len().max(right_pins.len()).max(2);
     let max_tb = top_pins.len().max(bot_pins.len());
 
-    let body_width = ((max_tb as f64 + 1.0) * 58.0).max(150.0);
-    let body_height = ((max_lr as f64) * PIN_PITCH + 32.0).max(80.0);
+    // Size IC/Connector body wide enough that Left & Right pin names never collide in the middle.
+    let max_left_chars = left_pins.iter().map(|p| p.len().min(16)).max().unwrap_or(0);
+    let max_right_chars = right_pins.iter().map(|p| p.len().min(16)).max().unwrap_or(0);
+    let lr_text_width = (max_left_chars + max_right_chars) as f64 * 6.5 + 36.0;
+    let role_width = role_with_nc
+        .as_deref()
+        .map_or(0.0, |r| r.len().min(26) as f64 * 6.2 + 20.0);
+    let body_width = ((max_tb as f64 + 1.0) * 64.0)
+        .max(lr_text_width)
+        .max(role_width)
+        .max(164.0);
+
+    let top_inset = if top_pins.is_empty() { 28.0 } else { 38.0 };
+    let bot_inset = if bot_pins.is_empty() { 20.0 } else { 32.0 };
+    let body_height = (top_inset + ((max_lr.saturating_sub(1)) as f64) * PIN_PITCH + bot_inset).max(88.0);
 
     let mut local_pins = Vec::new();
 
     for (i, p) in left_pins.iter().enumerate() {
-        let y = 24.0 + (i as f64) * PIN_PITCH;
+        let y = top_inset + (i as f64) * PIN_PITCH;
         local_pins.push((
             p.clone(),
             PinSide::Left,
@@ -357,7 +407,7 @@ pub fn build_symbol_template(
         ));
     }
     for (i, p) in right_pins.iter().enumerate() {
-        let y = 24.0 + (i as f64) * PIN_PITCH;
+        let y = top_inset + (i as f64) * PIN_PITCH;
         local_pins.push((
             p.clone(),
             PinSide::Right,

@@ -34,7 +34,7 @@ pub enum CanvasTool {
     Select,
     /// Drag any component on grid with live orthogonal wire re-routing (`M`).
     Move,
-    /// Click pin -> orthogonal preview -> click second pin to draw wire (`W`).
+    /// Click pin/wire/rail -> orthogonal preview -> click target to connect (`W`).
     Wire,
     /// Click any pin or wire to attach/rename a Net Label (`L`).
     Label,
@@ -42,6 +42,39 @@ pub enum CanvasTool {
     Power,
     /// Click anywhere on canvas to drop a new component (`A`).
     Place,
+}
+
+/// Interactive snap endpoint for KiCad-grade Wire Mode (`W`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum WireTarget {
+    Pin(PinRef, Point),
+    Rail(String, Point),
+    Net(String, Point),
+}
+
+impl WireTarget {
+    pub fn point(&self) -> Point {
+        match self {
+            WireTarget::Pin(_, pt) | WireTarget::Rail(_, pt) | WireTarget::Net(_, pt) => *pt,
+        }
+    }
+
+    pub fn display_label(&self) -> String {
+        match self {
+            WireTarget::Pin(p, _) => p.to_string(),
+            WireTarget::Rail(r, _) => format!("rail({r})"),
+            WireTarget::Net(n, _) => format!("net({n})"),
+        }
+    }
+
+    pub fn same_endpoint(&self, other: &Self) -> bool {
+        match (self, other) {
+            (WireTarget::Pin(a, _), WireTarget::Pin(b, _)) => a == b,
+            (WireTarget::Rail(a, _), WireTarget::Rail(b, _)) => a == b,
+            (WireTarget::Net(a, _), WireTarget::Net(b, _)) => a == b,
+            _ => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -80,12 +113,19 @@ pub struct StudioState {
     pub dark_mode: bool,
     pub tool: CanvasTool,
     pub cursor_screen: [f32; 2],
+    pub cursor_in_canvas: bool,
     pub hovered_pin: Option<(PinRef, Point)>,
+    pub hovered_wire_target: Option<WireTarget>,
     pub hovered_part: Option<String>,
     pub hovered_net: Option<String>,
-    pub wire_start_pin: Option<(PinRef, Point)>,
+    pub wire_start: Option<WireTarget>,
+    pub wire_waypoints: Vec<Point>,
+    pub wire_hv_first: bool,
+    pub wire_started_this_press: bool,
     pub dragging_part: Option<String>,
     pub drag_part_origin: (f64, f64),
+    pub drag_undo_pushed: bool,
+    pub pan_active: bool,
     pub input_focused: bool,
 
     // Selection & Sidebar
@@ -190,17 +230,23 @@ pub fn stmt_has_net_label(stmt: &str, net_name: &str) -> bool {
     false
 }
 
-fn dist_to_segment_sq(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+fn closest_point_on_segment(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> (f64, Point) {
     let dx = bx - ax;
     let dy = by - ay;
     let len_sq = dx * dx + dy * dy;
     if len_sq < 1e-6 {
-        return (px - ax).powi(2) + (py - ay).powi(2);
+        let d2 = (px - ax).powi(2) + (py - ay).powi(2);
+        return (d2, Point::new(ax, ay));
     }
     let t = (((px - ax) * dx + (py - ay) * dy) / len_sq).clamp(0.0, 1.0);
     let proj_x = ax + t * dx;
     let proj_y = ay + t * dy;
-    (px - proj_x).powi(2) + (py - proj_y).powi(2)
+    let d2 = (px - proj_x).powi(2) + (py - proj_y).powi(2);
+    (d2, Point::new(proj_x, proj_y))
+}
+
+fn dist_to_segment_sq(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+    closest_point_on_segment(px, py, ax, ay, bx, by).0
 }
 
 impl StudioState {
@@ -230,12 +276,19 @@ impl StudioState {
             dark_mode: true,
             tool: CanvasTool::Select,
             cursor_screen: [0.0, 0.0],
+            cursor_in_canvas: false,
             hovered_pin: None,
+            hovered_wire_target: None,
             hovered_part: None,
             hovered_net: None,
-            wire_start_pin: None,
+            wire_start: None,
+            wire_waypoints: Vec::new(),
+            wire_hv_first: true,
+            wire_started_this_press: false,
             dragging_part: None,
             drag_part_origin: (0.0, 0.0),
+            drag_undo_pushed: false,
+            pan_active: false,
             input_focused: false,
             selected_net: None,
             selected_part: None,
@@ -265,15 +318,68 @@ impl StudioState {
 
     pub fn set_tool(&mut self, tool: CanvasTool) {
         self.tool = tool;
-        self.wire_start_pin = None;
+        self.wire_start = None;
+        self.wire_waypoints.clear();
+        self.wire_started_this_press = false;
         self.dragging_part = None;
+        self.drag_undo_pushed = false;
+        self.pan_active = false;
         self.status_msg = match tool {
-            CanvasTool::Select => "Select [Esc] · Drag part to move, drag empty canvas to pan, scroll to zoom".to_string(),
+            CanvasTool::Select => "Select [Esc] · Drag part to move, drag empty canvas or Middle-drag to pan, Scroll to zoom".to_string(),
             CanvasTool::Move => "Move [M] · Drag any component on grid (wires re-route live!)".to_string(),
-            CanvasTool::Wire => "Wire [W] · Click start pin, then destination pin (Right-click / Esc cancels)".to_string(),
+            CanvasTool::Wire => "Wire [W] · Click Pin/Wire/Rail to connect · Click empty for corner · [Space] flip · [Bksp] undo corner".to_string(),
             CanvasTool::Label => format!("Label [L] · Click any Pin or Wire to label '{}'", self.active_label_edit.text.trim()),
             CanvasTool::Power => format!("Power [P] · Click any Pin to attach rail({})", self.active_power_rail),
             CanvasTool::Place => format!("Place [A] · Click canvas to drop {} ({}) · Right-click cancels", self.new_part_ref.text.trim(), self.new_part_type),
+        };
+    }
+
+    pub fn cancel_wire(&mut self) {
+        self.wire_start = None;
+        self.wire_waypoints.clear();
+        self.wire_started_this_press = false;
+    }
+
+    pub fn push_wire_waypoint(&mut self, target: Point) {
+        let Some(start) = &self.wire_start else {
+            return;
+        };
+        let last = self.wire_waypoints.last().copied().unwrap_or_else(|| start.point());
+        if (last.x - target.x).abs() < 1.0 && (last.y - target.y).abs() < 1.0 {
+            return;
+        }
+        let elbow = if self.wire_hv_first {
+            Point::new(target.x, last.y)
+        } else {
+            Point::new(last.x, target.y)
+        };
+        if (elbow.x - last.x).abs() > 1.0 || (elbow.y - last.y).abs() > 1.0 {
+            if (elbow.x - target.x).abs() > 1.0 || (elbow.y - target.y).abs() > 1.0 {
+                self.wire_waypoints.push(elbow);
+            }
+        }
+        self.wire_waypoints.push(target);
+        self.status_msg = format!(
+            "Added corner ({} pts) · Click target Pin/Wire/Rail · [Bksp] undo corner · Right-click cancels",
+            self.wire_waypoints.len()
+        );
+    }
+
+    pub fn pop_wire_waypoint(&mut self) {
+        if self.wire_waypoints.pop().is_some() {
+            self.status_msg = format!("Removed last corner ({} left)", self.wire_waypoints.len());
+        } else if self.wire_start.is_some() {
+            self.cancel_wire();
+            self.status_msg = "Wire cancelled".to_string();
+        }
+    }
+
+    pub fn toggle_wire_posture(&mut self) {
+        self.wire_hv_first = !self.wire_hv_first;
+        self.status_msg = if self.wire_hv_first {
+            "Wire posture: Horizontal → Vertical [Space to flip]".to_string()
+        } else {
+            "Wire posture: Vertical → Horizontal [Space to flip]".to_string()
         };
     }
 
@@ -293,7 +399,13 @@ impl StudioState {
         self.hovered_part = None;
         self.hovered_net = None;
         self.hovered_pin = None;
-        self.wire_start_pin = None;
+        self.hovered_wire_target = None;
+        self.wire_start = None;
+        self.wire_waypoints.clear();
+        self.wire_started_this_press = false;
+        self.dragging_part = None;
+        self.drag_undo_pushed = false;
+        self.pan_active = false;
         self.sidebar_page = 0;
         self.search_query = TextEdit::new("");
         self.reload_count = 0;
@@ -360,6 +472,45 @@ impl StudioState {
     pub fn relayout_only(&mut self) {
         if let Some(nl) = &self.netlist {
             self.scene = Some(j2e_sch_layout::layout_schematic_with_overrides(nl, &self.overrides));
+        }
+    }
+
+    /// Recompile `.mao` into netlist + scene while keeping all existing components pinned
+    /// at their current visual coordinates so adding a wire never causes parts to jump around.
+    pub fn recompile_preserving_positions(&mut self) {
+        let prev_centers: HashMap<String, Point> = self
+            .scene
+            .as_ref()
+            .map(|sc| {
+                sc.symbols
+                    .iter()
+                    .map(|sy| (sy.refdes.clone(), sy.bounds.center()))
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        self.recompile_from_doc();
+        if prev_centers.is_empty() {
+            return;
+        }
+        let mut adjusted = false;
+        if let Some(scene) = &self.scene {
+            for sym in &scene.symbols {
+                if let Some(&prev_c) = prev_centers.get(&sym.refdes) {
+                    let new_c = sym.bounds.center();
+                    let shift_x = prev_c.x - new_c.x;
+                    let shift_y = prev_c.y - new_c.y;
+                    if shift_x.abs() > 0.5 || shift_y.abs() > 0.5 {
+                        let entry = self.overrides.entry(sym.refdes.clone()).or_default();
+                        entry.dx += shift_x;
+                        entry.dy += shift_y;
+                        adjusted = true;
+                    }
+                }
+            }
+        }
+        if adjusted {
+            self.relayout_only();
         }
     }
 
@@ -487,20 +638,147 @@ impl StudioState {
         self.status_msg = format!("Rotated {refdes} to {deg}°");
     }
 
+    fn find_net_of_pin(&self, pin: &PinRef) -> Option<String> {
+        let nl = self.netlist.as_ref()?;
+        for (net_name, net) in &nl.nets {
+            if net.pins.iter().any(|p| p == pin) {
+                return Some(net_name.clone());
+            }
+        }
+        None
+    }
+
+    fn find_anchor_pin_for_net(&self, net_name: &str, exclude: Option<&PinRef>) -> Option<PinRef> {
+        let net = self.netlist.as_ref()?.nets.get(net_name)?;
+        net.pins
+            .iter()
+            .find(|p| exclude.is_none_or(|ex| *p != ex))
+            .cloned()
+    }
+
     /// Connect two pins interactively in Wire Mode (`W`).
+    #[allow(dead_code)]
     pub fn connect_pins_wire(&mut self, from: PinRef, to: PinRef) {
-        if from == to {
-            self.status_msg = "Cannot wire a pin to itself".to_string();
+        self.connect_wire_targets(
+            WireTarget::Pin(from, Point::new(0.0, 0.0)),
+            WireTarget::Pin(to, Point::new(0.0, 0.0)),
+        );
+    }
+
+    /// KiCad-grade Wire Mode connection supporting Pin↔Pin, Pin↔Rail, Pin↔Wire (T-junction), and Net↔Net.
+    pub fn connect_wire_targets(&mut self, from: WireTarget, to: WireTarget) {
+        if from.same_endpoint(&to) {
+            self.status_msg = "Cannot wire an endpoint to itself".to_string();
             return;
         }
-        let expr = format!("{from} --> {to}");
+
+        // Normalize a Net target that is actually a power rail into WireTarget::Rail.
+        let normalize = |t: WireTarget| -> WireTarget {
+            match t {
+                WireTarget::Net(name, pt)
+                    if self
+                        .netlist
+                        .as_ref()
+                        .and_then(|nl| nl.nets.get(&name))
+                        .is_some_and(|n| n.is_rail) =>
+                {
+                    WireTarget::Rail(name, pt)
+                }
+                other => other,
+            }
+        };
+        let from = normalize(from);
+        let to = normalize(to);
+
+        let (expr, ensure_rail, msg) = match (from, to) {
+            (WireTarget::Pin(p1, _), WireTarget::Pin(p2, _)) => {
+                if let (Some(n1), Some(n2)) = (self.find_net_of_pin(&p1), self.find_net_of_pin(&p2)) {
+                    if n1 == n2 {
+                        self.status_msg = format!("{p1} and {p2} are already connected on net '{n1}'");
+                        return;
+                    }
+                }
+                (format!("{p1} --> {p2}"), None, format!("Wired {p1} --> {p2}"))
+            }
+            (WireTarget::Pin(pin, _), WireTarget::Rail(rail, _))
+            | (WireTarget::Rail(rail, _), WireTarget::Pin(pin, _)) => {
+                if self.find_net_of_pin(&pin).as_deref() == Some(rail.as_str()) {
+                    self.status_msg = format!("{pin} is already connected to rail({rail})");
+                    return;
+                }
+                (
+                    format!("{pin} --> rail({rail})"),
+                    Some(rail.clone()),
+                    format!("Wired {pin} --> rail({rail})"),
+                )
+            }
+            (WireTarget::Pin(pin, _), WireTarget::Net(net_name, _))
+            | (WireTarget::Net(net_name, _), WireTarget::Pin(pin, _)) => {
+                if self.find_net_of_pin(&pin).as_deref() == Some(net_name.as_str()) {
+                    self.status_msg = format!("{pin} is already on net '{net_name}'");
+                    return;
+                }
+                let Some(anchor) = self.find_anchor_pin_for_net(&net_name, Some(&pin)) else {
+                    self.status_msg = format!("Net '{net_name}' has no anchor pin to tap");
+                    return;
+                };
+                let expr = if net_name.starts_with("NET_") {
+                    format!("{pin} --> {anchor}")
+                } else {
+                    format!("{pin} --[{net_name}]--> {anchor}")
+                };
+                (expr, None, format!("Tapped {pin} onto net '{net_name}'"))
+            }
+            (WireTarget::Net(net_name, _), WireTarget::Rail(rail, _))
+            | (WireTarget::Rail(rail, _), WireTarget::Net(net_name, _)) => {
+                let Some(anchor) = self.find_anchor_pin_for_net(&net_name, None) else {
+                    self.status_msg = format!("Net '{net_name}' has no pin to connect to rail({rail})");
+                    return;
+                };
+                (
+                    format!("{anchor} --> rail({rail})"),
+                    Some(rail.clone()),
+                    format!("Connected net '{net_name}' --> rail({rail})"),
+                )
+            }
+            (WireTarget::Net(n1, _), WireTarget::Net(n2, _)) => {
+                let Some(a1) = self.find_anchor_pin_for_net(&n1, None) else {
+                    return;
+                };
+                let Some(a2) = self.find_anchor_pin_for_net(&n2, Some(&a1)) else {
+                    return;
+                };
+                let expr = if !n1.starts_with("NET_") {
+                    format!("{a1} --[{n1}]--> {a2}")
+                } else if !n2.starts_with("NET_") {
+                    format!("{a1} --[{n2}]--> {a2}")
+                } else {
+                    format!("{a1} --> {a2}")
+                };
+                (expr, None, format!("Merged nets '{n1}' + '{n2}'"))
+            }
+            (WireTarget::Rail(r1, _), WireTarget::Rail(r2, _)) => {
+                self.status_msg = format!("Cannot short two power rails ({r1} <-> {r2}) directly");
+                return;
+            }
+        };
+
         self.push_undo();
         if let Some(doc) = &mut self.doc {
-            doc.nets.push(expr.clone());
+            if let Some(rail) = ensure_rail {
+                let is_ref = matches!(rail.to_uppercase().as_str(), "GND" | "AGND" | "DGND" | "VSS");
+                doc.rails.entry(rail).or_insert_with(|| RailDef {
+                    voltage: None,
+                    tolerance: None,
+                    max_current: None,
+                    reference: is_ref,
+                });
+            }
+            doc.nets.push(expr);
         }
         self.dirty = true;
-        self.recompile_from_doc();
-        self.status_msg = format!("Wired {from} --> {to}");
+        self.recompile_preserving_positions();
+        self.status_msg = msg;
     }
 
     /// Attach or rename a Net Label on a pin (`L` mode).
@@ -1037,10 +1315,10 @@ impl StudioState {
         )
     }
 
-    /// Snap to the nearest component pin tip within 18px screen radius (KiCad pin-snap!).
+    /// Snap to the nearest component pin tip within 14px screen radius (KiCad pin-snap!).
     pub fn hit_test_pin(&self, sx: f32, sy: f32) -> Option<(PinRef, Point)> {
         let scene = self.scene.as_ref()?;
-        let max_dist_sq = 18.0_f32 * 18.0_f32;
+        let max_dist_sq = 14.0_f32 * 14.0_f32;
         let mut best: Option<(f32, PinRef, Point)> = None;
         for sym in &scene.symbols {
             for pin in &sym.pins {
@@ -1059,6 +1337,62 @@ impl StudioState {
             }
         }
         best.map(|(_, pr, pt)| (pr, pt))
+    }
+
+    /// Snap to the nearest Power/GND rail symbol within 16px screen radius.
+    pub fn hit_test_rail_symbol(&self, sx: f32, sy: f32) -> Option<(String, Point)> {
+        let scene = self.scene.as_ref()?;
+        let max_dist_sq = 16.0_f32 * 16.0_f32;
+        let mut best: Option<(f32, String, Point)> = None;
+        for rs in &scene.rail_symbols {
+            let [rx, ry] = self.world_to_screen(rs.pos.x, rs.pos.y);
+            let d2 = (rx - sx).powi(2) + (ry - sy).powi(2);
+            if d2 <= max_dist_sq && best.as_ref().is_none_or(|b| d2 < b.0) {
+                best = Some((d2, rs.rail_name.clone(), rs.pos));
+            }
+        }
+        best.map(|(_, name, pt)| (name, pt))
+    }
+
+    /// Hit-test orthogonal wires within 10px screen distance, returning net name + exact projected world point.
+    pub fn hit_test_wire_point(&self, sx: f32, sy: f32) -> Option<(String, Point)> {
+        let (wx, wy) = self.screen_to_world(sx, sy);
+        let tol_world = (10.0 / self.zoom.max(0.1)) as f64;
+        let tol_sq = tol_world * tol_world;
+        let scene = self.scene.as_ref()?;
+        let mut best: Option<(f64, String, Point)> = None;
+        for wire in &scene.wires {
+            for seg in wire.points.windows(2) {
+                let (d2, proj) = closest_point_on_segment(wx, wy, seg[0].x, seg[0].y, seg[1].x, seg[1].y);
+                if d2 <= tol_sq && best.as_ref().is_none_or(|b| d2 < b.0) {
+                    best = Some((d2, wire.net.clone(), proj));
+                }
+            }
+        }
+        best.map(|(_, net, pt)| (net, pt))
+    }
+
+    /// Priority KiCad snap for Wire Mode: 1) Pin tip, 2) Power/GND rail symbol, 3) Existing wire (T-junction).
+    pub fn hit_test_wire_target(&self, sx: f32, sy: f32) -> Option<WireTarget> {
+        if let Some((pin, pt)) = self.hit_test_pin(sx, sy) {
+            return Some(WireTarget::Pin(pin, pt));
+        }
+        if let Some((rail, pt)) = self.hit_test_rail_symbol(sx, sy) {
+            return Some(WireTarget::Rail(rail, pt));
+        }
+        if let Some((net, pt)) = self.hit_test_wire_point(sx, sy) {
+            let is_rail = self
+                .netlist
+                .as_ref()
+                .and_then(|nl| nl.nets.get(&net))
+                .is_some_and(|n| n.is_rail);
+            return Some(if is_rail {
+                WireTarget::Rail(net, pt)
+            } else {
+                WireTarget::Net(net, pt)
+            });
+        }
+        None
     }
 
     pub fn hit_test_symbol(&self, sx: f32, sy: f32) -> Option<String> {
@@ -1212,5 +1546,72 @@ mod tests {
         assert_eq!(st.selected_part.as_deref(), Some("R1"));
         st.focus_erc_target("LED_ANODE");
         assert_eq!(st.selected_net.as_deref(), Some("LED_ANODE"));
+    }
+
+    #[test]
+    fn wire_posture_flip_and_tool_reset_clean_state() {
+        let mut st = load_led_state();
+        assert!(st.wire_hv_first);
+        st.toggle_wire_posture();
+        assert!(!st.wire_hv_first);
+        st.toggle_wire_posture();
+        assert!(st.wire_hv_first);
+
+        st.dragging_part = Some("R1".to_string());
+        st.drag_undo_pushed = true;
+        st.pan_active = true;
+        st.wire_started_this_press = true;
+        st.set_tool(CanvasTool::Select);
+        assert!(st.dragging_part.is_none());
+        assert!(!st.drag_undo_pushed);
+        assert!(!st.pan_active);
+        assert!(!st.wire_started_this_press);
+    }
+
+    #[test]
+    fn kicad_wire_t_junction_rail_waypoints_and_duplicate_guard() {
+        let mut st = load_led_state();
+        // Place a new resistor R2
+        st.new_part_type = "res";
+        st.suggest_next_refdes();
+        let r2 = st.new_part_ref.text.clone();
+        st.add_new_part();
+
+        // 1. Tap R2.1 onto existing named net LED_ANODE (T-junction)
+        let before_nets = st.doc.as_ref().unwrap().nets.len();
+        st.connect_wire_targets(
+            WireTarget::Pin(PinRef { part: r2.clone(), pin: "1".to_string() }, Point::new(0.0, 0.0)),
+            WireTarget::Net("LED_ANODE".to_string(), Point::new(100.0, 100.0)),
+        );
+        assert_eq!(st.doc.as_ref().unwrap().nets.len(), before_nets + 1);
+        assert!(st.netlist.as_ref().unwrap().nets["LED_ANODE"]
+            .pins
+            .iter()
+            .any(|p| p.part == r2 && p.pin == "1"));
+
+        // 2. Duplicate connection onto LED_ANODE is safely ignored
+        let count_after_tap = st.doc.as_ref().unwrap().nets.len();
+        st.connect_wire_targets(
+            WireTarget::Pin(PinRef { part: r2.clone(), pin: "1".to_string() }, Point::new(0.0, 0.0)),
+            WireTarget::Net("LED_ANODE".to_string(), Point::new(100.0, 100.0)),
+        );
+        assert_eq!(st.doc.as_ref().unwrap().nets.len(), count_after_tap);
+
+        // 3. Connect R2.2 directly to GND rail symbol
+        st.connect_wire_targets(
+            WireTarget::Pin(PinRef { part: r2.clone(), pin: "2".to_string() }, Point::new(0.0, 0.0)),
+            WireTarget::Rail("GND".to_string(), Point::new(50.0, 50.0)),
+        );
+        assert!(st.doc.as_ref().unwrap().nets.iter().any(|n| n.contains(&format!("{r2}.2 --> rail(GND)"))));
+
+        // 4. Waypoints push & pop
+        st.wire_start = Some(WireTarget::Pin(PinRef { part: r2, pin: "1".to_string() }, Point::new(0.0, 0.0)));
+        st.push_wire_waypoint(Point::new(120.0, 72.0));
+        assert_eq!(st.wire_waypoints.len(), 2); // elbow + corner
+        st.pop_wire_waypoint();
+        assert_eq!(st.wire_waypoints.len(), 1);
+        st.cancel_wire();
+        assert!(st.wire_start.is_none());
+        assert!(st.wire_waypoints.is_empty());
     }
 }

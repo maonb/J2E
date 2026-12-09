@@ -6,10 +6,10 @@ use j2e_core::netlist::{Netlist, PinRef};
 use crate::scene::{PinSide, PlacedSymbol, SymbolKind};
 use crate::symbol::{build_symbol_template, infer_symbol_kind, SymbolTemplate, PIN_LEN};
 
-const MARGIN_X: f64 = 72.0;
-const MARGIN_Y: f64 = 84.0;
-const CHANNEL_X: f64 = 136.0;
-const CHANNEL_Y: f64 = 88.0;
+const MARGIN_X: f64 = 80.0;
+const MARGIN_Y: f64 = 88.0;
+const CHANNEL_X: f64 = 152.0;
+const CHANNEL_Y: f64 = 64.0;
 
 /// Compute non-overlapping, signal-flow-ordered symbol placements for a `Netlist`.
 pub fn place_symbols(
@@ -264,8 +264,13 @@ pub fn place_symbols(
                     continue;
                 }
                 let tmpl = &templates[refdes];
-                let bx = cursor_x + PIN_LEN + (col_width - tmpl.total_width()) / 2.0;
-                let by = cursor_y + PIN_LEN;
+                let left_stub = if tmpl.local_pins.iter().any(|p| p.1 == PinSide::Left) {
+                    PIN_LEN
+                } else {
+                    0.0
+                };
+                let bx = cursor_x + left_stub + (col_width - tmpl.total_width()) / 2.0;
+                let by = cursor_y + tmpl.clearance_top();
                 placed.push(tmpl.instantiate(bx, by));
                 cursor_y += tmpl.total_height() + CHANNEL_Y;
             }

@@ -4,12 +4,12 @@ mod editor;
 
 use std::path::{Path, PathBuf};
 
-use editor::{CanvasTool, NetFilter, SidebarTab, StudioState, snap_to_grid};
+use editor::{CanvasTool, NetFilter, SidebarTab, StudioState, WireTarget, snap_to_grid};
 use j2e_core::erc::Severity;
-use j2e_sch_layout::scene::{Orientation, PinSide, PlacedSymbol, SymbolKind};
+use j2e_sch_layout::scene::{Orientation, PinSide, PlacedSymbol, Point, SymbolKind};
 use rune::{
-    Align, AppSpec, Color, Cursor, Cx, El, Key, LineCap, Phase, ScrollSpec, Shape, TextEdit,
-    TextStyle, Tx, canvas, col, edit_access, el, row, text, text_input,
+    Align, AppSpec, Color, Cursor, Cx, El, Key, LineCap, Phase, PointerButton, ScrollSpec, Shape,
+    TextEdit, TextStyle, Tx, canvas, col, edit_access, el, row, text, text_input,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -93,9 +93,9 @@ fn with_alpha(c: Color, a: f32) -> Color {
     Color { a: (c.a * a).clamp(0.0, 1.0), ..c }
 }
 
-/// Returns true if spotlight dimming is active (either a net or a part is selected).
+/// Returns true if spotlight dimming is active (only when tracing a Net, never when dragging/selecting a Part).
 fn is_spotlight_active(s: &StudioState) -> bool {
-    s.selected_net.is_some() || s.selected_part.is_some()
+    s.selected_net.is_some()
 }
 
 /// Returns true if `net_name` should stay bright under current spotlight selection.
@@ -232,7 +232,7 @@ fn build_schematic_shape(s: &StudioState, viewport_w: f32, viewport_h: f32) -> S
             pal.wire_sig
         };
         let color = if spotlight && !focused && !is_hovered {
-            with_alpha(base_color, 0.22)
+            with_alpha(base_color, 0.45)
         } else {
             base_color
         };
@@ -266,7 +266,7 @@ fn build_schematic_shape(s: &StudioState, viewport_w: f32, viewport_h: f32) -> S
         let focused = is_net_focused(s, &j.net);
         let mut color = if is_selected { pal.wire_highlight } else { pal.wire_sig };
         if spotlight && !focused {
-            color = with_alpha(color, 0.22);
+            color = with_alpha(color, 0.45);
         }
         shape = shape.line(p, p, (7.5 * s.zoom).max(4.5), LineCap::Round, color);
     }
@@ -277,7 +277,7 @@ fn build_schematic_shape(s: &StudioState, viewport_w: f32, viewport_h: f32) -> S
         let z = s.zoom;
         let is_selected = s.selected_net.as_deref() == Some(rs.rail_name.as_str());
         let focused = is_net_focused(s, &rs.rail_name);
-        let alpha = if spotlight && !focused { 0.25 } else { 1.0 };
+        let alpha = if spotlight && !focused { 0.45 } else { 1.0 };
         if rs.is_ground {
             let c = with_alpha(if is_selected { pal.wire_highlight } else { pal.wire_gnd }, alpha);
             shape = shape
@@ -301,7 +301,7 @@ fn build_schematic_shape(s: &StudioState, viewport_w: f32, viewport_h: f32) -> S
         let is_selected = s.selected_part.as_deref() == Some(sym.refdes.as_str());
         let is_hovered = s.hovered_part.as_deref() == Some(sym.refdes.as_str());
         let focused = is_part_focused(s, &sym.refdes);
-        let alpha = if spotlight && !focused && !is_hovered { 0.30 } else { 1.0 };
+        let alpha = if spotlight && !focused && !is_hovered { 0.48 } else { 1.0 };
         let stroke_col = with_alpha(
             if is_selected {
                 pal.wire_highlight
@@ -431,49 +431,99 @@ fn build_schematic_shape(s: &StudioState, viewport_w: f32, viewport_h: f32) -> S
         }
     }
 
-    // 6. KiCad Interactive Pin Snap Target Ring (`◎`) on hover in Wire/Label/Power modes
-    if matches!(s.tool, CanvasTool::Wire | CanvasTool::Label | CanvasTool::Power) {
-        if let Some((_, pt)) = &s.hovered_pin {
-            let [px, py] = s.world_to_screen(pt.x, pt.y);
-            shape = shape.stroke(ring_points(px, py, 8.0), 2.2, pal.wire_highlight);
+    // 6. KiCad Interactive Crosshair & Snap Target Ring (`◎`) for Pin / Rail / Existing Wire
+    let snapped_cursor = if matches!(
+        s.tool,
+        CanvasTool::Wire | CanvasTool::Label | CanvasTool::Power | CanvasTool::Place
+    ) && s.cursor_in_canvas
+    {
+        if s.tool == CanvasTool::Wire {
+            if let Some(target) = &s.hovered_wire_target {
+                let pt = target.point();
+                Some((s.world_to_screen(pt.x, pt.y), true))
+            } else {
+                let (wx, wy) = s.screen_to_world(s.cursor_screen[0], s.cursor_screen[1]);
+                Some((s.world_to_screen(snap_to_grid(wx), snap_to_grid(wy)), false))
+            }
+        } else if let Some((_, pt)) = &s.hovered_pin {
+            Some((s.world_to_screen(pt.x, pt.y), true))
+        } else {
+            let (wx, wy) = s.screen_to_world(s.cursor_screen[0], s.cursor_screen[1]);
+            Some((s.world_to_screen(snap_to_grid(wx), snap_to_grid(wy)), false))
+        }
+    } else {
+        None
+    };
+
+    if let Some(([cx, cy], is_snap)) = snapped_cursor {
+        let cross_col = with_alpha(if is_snap { pal.wire_highlight } else { pal.txt_muted }, 0.24);
+        shape = shape
+            .line([0.0, cy], [viewport_w, cy], 1.0, LineCap::Butt, cross_col)
+            .line([cx, 0.0], [cx, viewport_h], 1.0, LineCap::Butt, cross_col);
+        if is_snap {
+            let ring_col = match &s.hovered_wire_target {
+                Some(WireTarget::Rail(..)) if s.tool == CanvasTool::Wire => pal.wire_pwr,
+                Some(WireTarget::Net(..)) if s.tool == CanvasTool::Wire => pal.wire_sig,
+                _ => pal.wire_highlight,
+            };
+            shape = shape
+                .stroke(ring_points(cx, cy, 8.5), 2.2, ring_col)
+                .line([cx, cy], [cx, cy], 5.0, LineCap::Round, ring_col);
+        } else {
+            shape = shape.line([cx, cy], [cx, cy], 4.5, LineCap::Round, with_alpha(pal.wire_sig, 0.85));
         }
     }
 
-    // 7. Live Manhattan Orthogonal Wire Preview while drawing a wire (`W` mode)
+    // 7. Live KiCad Multi-Segment Orthogonal Rubber-Band Wire Preview (`W` mode)
     if s.tool == CanvasTool::Wire {
-        if let Some((_, start_pt)) = &s.wire_start_pin {
+        if let Some(start_target) = &s.wire_start {
+            let start_pt = start_target.point();
             let [sx, sy] = s.world_to_screen(start_pt.x, start_pt.y);
-            let [ex, ey] = if let Some((_, hp)) = &s.hovered_pin {
-                s.world_to_screen(hp.x, hp.y)
+            let [ex, ey] = if let Some((pt, _)) = snapped_cursor {
+                pt
             } else {
                 s.cursor_screen
             };
-            let elbow = [ex, sy];
+            let mut poly: Vec<[f32; 2]> = Vec::with_capacity(s.wire_waypoints.len() + 3);
+            poly.push([sx, sy]);
+            for wp in &s.wire_waypoints {
+                poly.push(s.world_to_screen(wp.x, wp.y));
+            }
+            let [lx, ly] = *poly.last().unwrap_or(&[sx, sy]);
+            let elbow = if s.wire_hv_first { [ex, ly] } else { [lx, ey] };
+            poly.push(elbow);
+            poly.push([ex, ey]);
+
             shape = shape
-                .stroke(ring_points(sx, sy, 7.0), 2.2, pal.wire_gnd)
-                .stroke(vec![[sx, sy], elbow, [ex, ey]], 2.4, pal.wire_highlight);
+                .stroke(ring_points(sx, sy, 7.5), 2.2, pal.wire_gnd)
+                .stroke(poly.clone(), 6.0, with_alpha(pal.wire_highlight, 0.22))
+                .stroke(poly, 2.4, pal.wire_highlight)
+                .line([ex, ey], [ex, ey], 6.0, LineCap::Round, pal.wire_highlight);
+
+            for wp in &s.wire_waypoints {
+                let p = s.world_to_screen(wp.x, wp.y);
+                shape = shape.line(p, p, 5.0, LineCap::Round, pal.wire_highlight);
+            }
         }
     }
 
     // 8. Live Ghost Component Preview in Place (`A`) mode snapped to grid
-    if s.tool == CanvasTool::Place && s.cursor_screen[0] > 0.0 && s.cursor_screen[1] > 0.0 {
-        let (wx, wy) = s.screen_to_world(s.cursor_screen[0], s.cursor_screen[1]);
-        let gx = snap_to_grid(wx);
-        let gy = snap_to_grid(wy);
-        let [cx, cy] = s.world_to_screen(gx, gy);
-        let z = s.zoom;
-        let (gw, gh) = match s.new_part_type {
-            "ic" => (110.0 * z, 96.0 * z),
-            "conn" => (86.0 * z, 84.0 * z),
-            "cap" => (32.0 * z, 48.0 * z),
-            _ => (60.0 * z, 28.0 * z),
-        };
-        let ghost = rect_points(cx - gw * 0.5, cy - gh * 0.5, gw, gh);
-        shape = shape
-            .fill(ghost.clone(), with_alpha(pal.wire_gnd, 0.14))
-            .stroke(ghost, 1.8, with_alpha(pal.wire_gnd, 0.90))
-            .line([cx - 6.0, cy], [cx + 6.0, cy], 1.2, LineCap::Round, with_alpha(pal.wire_gnd, 0.7))
-            .line([cx, cy - 6.0], [cx, cy + 6.0], 1.2, LineCap::Round, with_alpha(pal.wire_gnd, 0.7));
+    if s.tool == CanvasTool::Place && s.cursor_in_canvas {
+        if let Some(([cx, cy], _)) = snapped_cursor {
+            let z = s.zoom;
+            let (gw, gh) = match s.new_part_type {
+                "ic" => (110.0 * z, 96.0 * z),
+                "conn" => (86.0 * z, 84.0 * z),
+                "cap" => (32.0 * z, 48.0 * z),
+                _ => (60.0 * z, 28.0 * z),
+            };
+            let ghost = rect_points(cx - gw * 0.5, cy - gh * 0.5, gw, gh);
+            shape = shape
+                .fill(ghost.clone(), with_alpha(pal.wire_gnd, 0.14))
+                .stroke(ghost, 1.8, with_alpha(pal.wire_gnd, 0.90))
+                .line([cx - 6.0, cy], [cx + 6.0, cy], 1.2, LineCap::Round, with_alpha(pal.wire_gnd, 0.7))
+                .line([cx, cy - 6.0], [cx, cy + 6.0], 1.2, LineCap::Round, with_alpha(pal.wire_gnd, 0.7));
+        }
     }
 
     shape
@@ -670,7 +720,7 @@ fn rail_button(
     el().key(key)
         .role("button")
         .w(50.0)
-        .h(if hint.is_empty() { 26.0 } else { 34.0 })
+        .h(if hint.is_empty() { 24.0 } else { 30.0 })
         .center()
         .radius(6.0)
         .fill(if active { pal.bg_card_active } else { pal.bg_card })
@@ -685,8 +735,8 @@ fn rail_divider(pal: Palette, label: &'static str) -> El {
     col()
         .w_full()
         .items_center()
-        .gap(2.0)
-        .py(2.0)
+        .gap(1.0)
+        .py(1.0)
         .child(el().w(38.0).h(1.0).fill(pal.border))
         .child(text(label).font(mono_bold(7.0)).color(pal.txt_muted))
 }
@@ -697,9 +747,9 @@ fn tool_rail(s: &StudioState) -> El {
         .key("tool-rail")
         .w(64.0)
         .h_full()
-        .py(8.0)
+        .py(6.0)
         .items_center()
-        .gap(4.0)
+        .gap(3.0)
         .fill(pal.bg_panel)
         .border(1.0, pal.border)
         .child(text("DRAW").font(mono_bold(7.0)).color(pal.txt_muted))
@@ -760,9 +810,12 @@ fn tool_quick_bar(s: &StudioState) -> Option<El> {
     let pal = palette(s);
     match s.tool {
         CanvasTool::Wire => {
-            let msg = match &s.wire_start_pin {
-                Some((p, _)) => format!("WIRE: From {p} → Click destination pin (Esc to cancel)"),
-                None => "WIRE [W]: Hover any pin tip (◎) and click to start drawing wire".to_string(),
+            let msg = match &s.wire_start {
+                Some(start) => format!(
+                    "WIRE: {} → Click Pin / Wire / Rail · Empty = corner · [Space] flip · [Bksp] undo corner",
+                    start.display_label()
+                ),
+                None => "WIRE [W]: Click any Pin, Wire (T-junction), or Power/GND symbol to start".to_string(),
             };
             Some(
                 row()
@@ -771,12 +824,18 @@ fn tool_quick_bar(s: &StudioState) -> Option<El> {
                     .h(36.0)
                     .px(12.0)
                     .items_center()
-                    .gap(10.0)
+                    .gap(8.0)
                     .fill(pal.bg_card)
                     .border(1.0, pal.wire_highlight)
-                    .child(text(msg).font(mono_bold(11.0)).color(pal.wire_highlight).grow(1.0))
+                    .child(text(msg).font(mono_bold(10.5)).color(pal.wire_highlight).grow(1.0))
+                    .child(toolbar_button(
+                        "qbar-flip-wire",
+                        if s.wire_hv_first { "Corner: H→V [Space]" } else { "Corner: V→H [Space]" },
+                        pal,
+                        |st| st.toggle_wire_posture(),
+                    ))
                     .child(toolbar_button("qbar-cancel-wire", "Cancel [Esc]", pal, |st| {
-                        st.wire_start_pin = None;
+                        st.cancel_wire();
                     })),
             )
         }
@@ -959,7 +1018,7 @@ fn tool_quick_bar(s: &StudioState) -> Option<El> {
 
 fn property_card(s: &StudioState) -> El {
     let pal = palette(s);
-    let mut card = col()
+    let card = col()
         .key("property-card")
         .w_full()
         .padding(10.0)
@@ -982,7 +1041,10 @@ fn property_card(s: &StudioState) -> El {
                 pins_str.push_str(&format!(" … (+{} more)", net.pins.len() - max_show));
             }
             let net_for_focus = net_name.clone();
-            card = card
+            let mut inner = col()
+                .key("prop-net")
+                .w_full()
+                .gap(6.0)
                 .child(
                     row()
                         .w_full()
@@ -1014,9 +1076,9 @@ fn property_card(s: &StudioState) -> El {
                     .map(|(k, v)| format!("{k}: {v}"))
                     .collect::<Vec<_>>()
                     .join(" · ");
-                card = card.child(text(attrs_str).font(mono(10.0)).color(pal.wire_hs).wrap());
+                inner = inner.child(text(attrs_str).font(mono(10.0)).color(pal.wire_hs).wrap());
             }
-            return card.child(
+            inner = inner.child(
                 row()
                     .w_full()
                     .gap(5.0)
@@ -1038,6 +1100,7 @@ fn property_card(s: &StudioState) -> El {
                         st.delete_selected();
                     })),
             );
+            return card.child(inner);
         }
     }
 
@@ -1048,7 +1111,10 @@ fn property_card(s: &StudioState) -> El {
                 .as_deref()
                 .map(|u| format!("UID: {}…", &u[..u.len().min(10)]))
                 .unwrap_or_else(|| "UID: auto".to_string());
-            return card
+            let inner = col()
+                .key("prop-part")
+                .w_full()
+                .gap(6.0)
                 .child(
                     row()
                         .w_full()
@@ -1076,15 +1142,15 @@ fn property_card(s: &StudioState) -> El {
                     row()
                         .w_full()
                         .gap(6.0)
-                        .child(el().grow(1.0).child(input_field_submit("edit-val", "Value (Enter)", &s.edit_part_val, pal, |st| &mut st.edit_part_val, Some(StudioState::apply_selected_part_edits))))
-                        .child(el().grow(1.0).child(input_field_submit("edit-pkg", "Package", &s.edit_part_pkg, pal, |st| &mut st.edit_part_pkg, Some(StudioState::apply_selected_part_edits)))),
+                        .child(el().min_w(0.0).grow(1.0).child(input_field_submit("edit-val", "Value (Enter)", &s.edit_part_val, pal, |st| &mut st.edit_part_val, Some(StudioState::apply_selected_part_edits))))
+                        .child(el().min_w(0.0).grow(1.0).child(input_field_submit("edit-pkg", "Package", &s.edit_part_pkg, pal, |st| &mut st.edit_part_pkg, Some(StudioState::apply_selected_part_edits)))),
                 )
                 .child(
                     row()
                         .w_full()
                         .gap(6.0)
-                        .child(el().grow(1.0).child(input_field_submit("edit-role", "Role", &s.edit_part_role, pal, |st| &mut st.edit_part_role, Some(StudioState::apply_selected_part_edits))))
-                        .child(el().grow(1.0).child(input_field_submit("edit-lib", "Lib / MPN", &s.edit_part_lib, pal, |st| &mut st.edit_part_lib, Some(StudioState::apply_selected_part_edits)))),
+                        .child(el().min_w(0.0).grow(1.0).child(input_field_submit("edit-role", "Role", &s.edit_part_role, pal, |st| &mut st.edit_part_role, Some(StudioState::apply_selected_part_edits))))
+                        .child(el().min_w(0.0).grow(1.0).child(input_field_submit("edit-lib", "Lib / MPN", &s.edit_part_lib, pal, |st| &mut st.edit_part_lib, Some(StudioState::apply_selected_part_edits)))),
                 )
                 .child(
                     row()
@@ -1100,16 +1166,23 @@ fn property_card(s: &StudioState) -> El {
                             st.delete_selected_part();
                         })),
                 );
+            return card.child(inner);
         }
     }
 
-    card.child(text("QUICK TIPS").font(mono_bold(10.0)).color(pal.txt_muted))
-        .child(
-            text("Scroll: Zoom · Drag part: Move · Drag bg: Pan · Right-click: Cancel · [W] Wire · [R] Rotate · [L] Label · [P] Power · [A] Place · [Ctrl+Z/S]")
-                .font(mono(9.5))
-                .color(pal.txt_muted)
-                .wrap(),
-        )
+    card.child(
+        col()
+            .key("prop-tips")
+            .w_full()
+            .gap(4.0)
+            .child(text("QUICK TIPS").font(mono_bold(10.0)).color(pal.txt_muted))
+            .child(
+                text("Scroll: Zoom · Drag part: Move · Drag bg / Mid-drag: Pan · Right-click: Cancel · [W] Wire ([Space] flip) · [R] Rotate · [L] Label · [P] Power · [A] Place · [Ctrl+Z/S]")
+                    .font(mono(9.5))
+                    .color(pal.txt_muted)
+                    .wrap(),
+            ),
+    )
 }
 
 fn edit_builder_panel(s: &StudioState) -> El {
@@ -1757,7 +1830,7 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                     continue;
                 }
                 let is_sel = s.selected_net.as_deref() == Some(rs.rail_name.as_str());
-                let alpha = if spotlight && !focused { 0.25 } else { 1.0 };
+                let alpha = if spotlight && !focused { 0.45 } else { 1.0 };
                 let z = s.zoom;
                 let (ty, col_txt) = if rs.is_ground {
                     (ry + 10.0 * z, if is_sel { pal.wire_highlight } else { pal.wire_gnd })
@@ -1783,7 +1856,7 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                     continue;
                 }
                 let is_sel = s.selected_net.as_deref() == Some(lbl.net.as_str());
-                let alpha = if spotlight && !focused { 0.25 } else { 1.0 };
+                let alpha = if spotlight && !focused { 0.45 } else { 1.0 };
                 let z = s.zoom;
                 let txt = if lbl.is_flag {
                     format!("[{}]", lbl.net)
@@ -1814,8 +1887,33 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
         }
     }
 
-    // Floating hovered pin tooltip in Wire / Label / Power modes
-    if matches!(s.tool, CanvasTool::Wire | CanvasTool::Label | CanvasTool::Power) {
+    // Floating hovered snap tooltip in Wire / Label / Power modes
+    if s.tool == CanvasTool::Wire && s.cursor_in_canvas {
+        if let Some(target) = &s.hovered_wire_target {
+            let pt = target.point();
+            let [px, py] = s.world_to_screen(pt.x, pt.y);
+            let badge_txt = match &s.wire_start {
+                Some(start) if !start.same_endpoint(target) => {
+                    format!("{} → {}", start.display_label(), target.display_label())
+                }
+                _ => target.display_label(),
+            };
+            let badge_col = match target {
+                WireTarget::Rail(..) => pal.wire_pwr,
+                WireTarget::Net(..) => pal.wire_sig,
+                WireTarget::Pin(..) => pal.wire_highlight,
+            };
+            overlays.push(
+                el().absolute(px + 14.0, py - 22.0)
+                    .px(6.0)
+                    .py(2.0)
+                    .radius(4.0)
+                    .fill(pal.bg_panel)
+                    .border(1.0, badge_col)
+                    .child(text(badge_txt).font(mono_bold(10.0)).color(badge_col)),
+            );
+        }
+    } else if matches!(s.tool, CanvasTool::Label | CanvasTool::Power) && s.cursor_in_canvas {
         if let Some((pin_ref, pt)) = &s.hovered_pin {
             let [px, py] = s.world_to_screen(pt.x, pt.y);
             overlays.push(
@@ -1831,7 +1929,7 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
     }
 
     // Floating ghost label in Place (`A`) mode
-    if s.tool == CanvasTool::Place && s.cursor_screen[0] > 0.0 && s.cursor_screen[1] > 0.0 {
+    if s.tool == CanvasTool::Place && s.cursor_in_canvas {
         let (wx, wy) = s.screen_to_world(s.cursor_screen[0], s.cursor_screen[1]);
         let [cx, cy] = s.world_to_screen(snap_to_grid(wx), snap_to_grid(wy));
         let tag = format!("{} ({})", s.new_part_ref.text.trim(), s.new_part_val.text.trim());
@@ -1850,6 +1948,7 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
     let net_count = s.netlist.as_ref().map(|n| n.nets.len()).unwrap_or(0);
     let hud_pill = el()
         .key("hud-pill")
+        .inert()
         .absolute(16.0, (canvas_h - 42.0).max(12.0))
         .px(12.0)
         .h(28.0)
@@ -1869,6 +1968,16 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
             .color(pal.txt_muted),
         );
 
+    let mut overlay_layer = el()
+        .key("overlay-layer")
+        .inert()
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full();
+    for ov in overlays {
+        overlay_layer = overlay_layer.child(ov);
+    }
+
     let mut stage = canvas(build_schematic_shape(s, canvas_w, canvas_h))
         .key("schematic-canvas")
         .grow(1.0)
@@ -1887,8 +1996,19 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
             CanvasTool::Move => Cursor::Move,
             CanvasTool::Wire | CanvasTool::Label | CanvasTool::Power | CanvasTool::Place => Cursor::Crosshair,
         })
+        .on_hover_change(|st: &mut StudioState, inside, _| {
+            st.cursor_in_canvas = inside;
+            if !inside {
+                st.hovered_pin = None;
+                st.hovered_wire_target = None;
+                st.hovered_part = None;
+                st.hovered_net = None;
+            }
+        })
         .on_wheel(move |st: &mut StudioState, e, _| {
             st.viewport_size = [canvas_w, canvas_h];
+            st.cursor_in_canvas = true;
+            st.cursor_screen = [e.x, e.y];
             if e.dy.abs() > 1e-4 {
                 let factor = if e.precise {
                     (1.0 - e.dy * 0.004).clamp(0.75, 1.33)
@@ -1903,13 +2023,14 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
         })
         .on_magnify(move |st: &mut StudioState, e, _| {
             st.viewport_size = [canvas_w, canvas_h];
+            st.cursor_in_canvas = true;
             st.zoom_at((1.0 + e.delta).clamp(0.75, 1.33), [e.x, e.y]);
             true
         })
         .on_secondary_press_local(|st: &mut StudioState, _, _| {
-            if st.wire_start_pin.is_some() {
-                st.wire_start_pin = None;
-                st.status_msg = "Wire cancelled".to_string();
+            if st.wire_start.is_some() {
+                st.cancel_wire();
+                st.status_msg = "Wire cancelled · Click any Pin, Wire, or Rail to start".to_string();
             } else if st.tool != CanvasTool::Select {
                 st.set_tool(CanvasTool::Select);
             } else if st.selected_part.is_some() || st.selected_net.is_some() {
@@ -1918,11 +2039,20 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                 st.status_msg = "Cleared selection".to_string();
             }
         })
-        .on_pointer_move(move |st: &mut StudioState, p| {
+        .on_pointer_move_local(move |st: &mut StudioState, p, _| {
             st.viewport_size = [canvas_w, canvas_h];
+            st.cursor_in_canvas = true;
             st.cursor_screen = [p.x, p.y];
             st.hovered_pin = st.hit_test_pin(p.x, p.y);
-            if matches!(st.tool, CanvasTool::Select | CanvasTool::Move) {
+            if st.tool == CanvasTool::Wire {
+                st.hovered_wire_target = st.hit_test_wire_target(p.x, p.y);
+                st.hovered_part = None;
+                st.hovered_net = match &st.hovered_wire_target {
+                    Some(WireTarget::Net(n, _)) | Some(WireTarget::Rail(n, _)) => Some(n.clone()),
+                    _ => None,
+                };
+            } else if matches!(st.tool, CanvasTool::Select | CanvasTool::Move) {
+                st.hovered_wire_target = None;
                 st.hovered_part = st.hit_test_symbol(p.x, p.y);
                 st.hovered_net = if st.hovered_part.is_none() {
                     st.hit_test_wire(p.x, p.y)
@@ -1930,102 +2060,195 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                     None
                 };
             } else if st.tool == CanvasTool::Label {
+                st.hovered_wire_target = None;
                 st.hovered_part = None;
                 st.hovered_net = st.hit_test_wire(p.x, p.y);
             } else {
+                st.hovered_wire_target = None;
                 st.hovered_part = None;
                 st.hovered_net = None;
             }
         })
-        .on_drag(move |st: &mut StudioState, d, _| match d.phase {
-            Phase::Down => {
-                st.viewport_size = [canvas_w, canvas_h];
-                st.cursor_screen = [d.x, d.y];
-                if matches!(st.tool, CanvasTool::Select | CanvasTool::Move) {
-                    if let Some(hit) = st.hit_test_symbol(d.x, d.y) {
-                        let cur = st.overrides.get(&hit).copied().unwrap_or_default();
-                        st.drag_part_origin = (cur.dx, cur.dy);
-                        st.dragging_part = Some(hit.clone());
-                        st.select_part(Some(hit));
-                        return;
-                    }
-                }
-                st.dragging_part = None;
-                st.pan_start = st.pan;
+        .on_drag(move |st: &mut StudioState, d, tx| {
+            // Secondary button is handled by `on_secondary_press_local` (never pan/drag on right-click).
+            if tx.button() == PointerButton::Secondary {
+                return;
             }
-            Phase::Move => {
-                st.cursor_screen = [d.x, d.y];
-                if let Some(ref part) = st.dragging_part.clone() {
-                    if d.dx.abs() >= 4.0 || d.dy.abs() >= 4.0 {
-                        let dx_w = snap_to_grid((d.dx / st.zoom) as f64);
-                        let dy_w = snap_to_grid((d.dy / st.zoom) as f64);
-                        let new_dx = st.drag_part_origin.0 + dx_w;
-                        let new_dy = st.drag_part_origin.1 + dy_w;
-                        let cur = st.overrides.get(part).copied().unwrap_or_default();
-                        if (cur.dx - new_dx).abs() > 0.1 || (cur.dy - new_dy).abs() > 0.1 {
-                            if (cur.dx - st.drag_part_origin.0).abs() < 0.1
-                                && (cur.dy - st.drag_part_origin.1).abs() < 0.1
-                            {
-                                st.push_undo();
-                            }
-                            let entry = st.overrides.entry(part.clone()).or_default();
-                            entry.dx = new_dx;
-                            entry.dy = new_dy;
-                            st.dirty = true;
-                            st.relayout_only();
+            st.viewport_size = [canvas_w, canvas_h];
+            st.cursor_in_canvas = true;
+            st.cursor_screen = [d.x, d.y];
+
+            // Middle-mouse drag pans in ANY tool mode (KiCad standard!)
+            if tx.button() == PointerButton::Middle {
+                match d.phase {
+                    Phase::Down => {
+                        st.pan_active = true;
+                        st.pan_start = st.pan;
+                    }
+                    Phase::Move => {
+                        if st.pan_active && d.dx.is_finite() && d.dy.is_finite() {
+                            st.pan = [st.pan_start[0] + d.dx, st.pan_start[1] + d.dy];
                         }
                     }
-                } else if matches!(st.tool, CanvasTool::Select | CanvasTool::Move) {
-                    st.pan = [st.pan_start[0] + d.dx, st.pan_start[1] + d.dy];
-                }
-            }
-            Phase::Up => {
-                st.cursor_screen = [d.x, d.y];
-                let is_click = d.dx.abs() < 5.0 && d.dy.abs() < 5.0;
-                if let Some(dragged) = st.dragging_part.take() {
-                    if is_click {
-                        st.status_msg = format!("Selected {dragged} · Drag to move · [R] Rotate · [Del] Delete");
-                    } else {
-                        st.status_msg = format!("Moved {dragged} (Ctrl+S saves layout sidecar)");
+                    Phase::Up => {
+                        if st.pan_active {
+                            if d.cancelled() {
+                                st.pan = st.pan_start;
+                            } else if d.dx.is_finite() && d.dy.is_finite() {
+                                st.pan = [st.pan_start[0] + d.dx, st.pan_start[1] + d.dy];
+                            }
+                            st.pan_active = false;
+                        }
                     }
-                    return;
                 }
-                if is_click {
+                return;
+            }
+
+            match d.phase {
+                Phase::Down => {
+                    st.drag_undo_pushed = false;
+                    st.wire_started_this_press = false;
+                    st.pan_active = false;
                     match st.tool {
-                        CanvasTool::Wire => {
-                            if let Some((pin_ref, pt)) = st.hit_test_pin(d.x, d.y) {
-                                if let Some((start_pin, _)) = st.wire_start_pin.take() {
-                                    st.connect_pins_wire(start_pin, pin_ref);
-                                } else {
-                                    st.wire_start_pin = Some((pin_ref.clone(), pt));
-                                    st.status_msg = format!("Wiring from {pin_ref} → click destination pin");
-                                }
+                        CanvasTool::Select | CanvasTool::Move => {
+                            if let Some(hit) = st.hit_test_symbol(d.x, d.y) {
+                                let cur = st.overrides.get(&hit).copied().unwrap_or_default();
+                                st.drag_part_origin = (cur.dx, cur.dy);
+                                st.dragging_part = Some(hit.clone());
+                                st.select_part(Some(hit));
                             } else {
-                                st.wire_start_pin = None;
-                                st.status_msg = "Wire cancelled · Click any pin tip to start".to_string();
+                                st.dragging_part = None;
+                                st.pan_active = true;
+                                st.pan_start = st.pan;
+                            }
+                        }
+                        CanvasTool::Wire => {
+                            let hit = st.hit_test_wire_target(d.x, d.y);
+                            st.hovered_wire_target = hit.clone();
+                            if st.wire_start.is_none() {
+                                if let Some(target) = hit {
+                                    let lbl = target.display_label();
+                                    st.wire_start = Some(target);
+                                    st.wire_waypoints.clear();
+                                    st.wire_started_this_press = true;
+                                    st.status_msg = format!(
+                                        "Wiring from {lbl} → click Pin/Wire/Rail (Empty = corner · [Space] flip)"
+                                    );
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                Phase::Move => {
+                    if !d.dx.is_finite() || !d.dy.is_finite() {
+                        return;
+                    }
+                    if st.tool == CanvasTool::Wire {
+                        st.hovered_wire_target = st.hit_test_wire_target(d.x, d.y);
+                        st.hovered_net = match &st.hovered_wire_target {
+                            Some(WireTarget::Net(n, _)) | Some(WireTarget::Rail(n, _)) => Some(n.clone()),
+                            _ => None,
+                        };
+                        return;
+                    }
+                    if let Some(ref part) = st.dragging_part.clone() {
+                        if d.dx.abs() >= 4.0 || d.dy.abs() >= 4.0 {
+                            let dx_w = snap_to_grid((d.dx / st.zoom.max(0.05)) as f64);
+                            let dy_w = snap_to_grid((d.dy / st.zoom.max(0.05)) as f64);
+                            let new_dx = st.drag_part_origin.0 + dx_w;
+                            let new_dy = st.drag_part_origin.1 + dy_w;
+                            let cur = st.overrides.get(part).copied().unwrap_or_default();
+                            if (cur.dx - new_dx).abs() > 0.1 || (cur.dy - new_dy).abs() > 0.1 {
+                                if !st.drag_undo_pushed {
+                                    st.push_undo();
+                                    st.drag_undo_pushed = true;
+                                }
+                                let entry = st.overrides.entry(part.clone()).or_default();
+                                entry.dx = new_dx;
+                                entry.dy = new_dy;
+                                st.dirty = true;
+                                st.relayout_only();
+                            }
+                        }
+                    } else if st.pan_active {
+                        st.pan = [st.pan_start[0] + d.dx, st.pan_start[1] + d.dy];
+                    }
+                }
+                Phase::Up => {
+                    let is_click = d.dx.abs() < 5.0 && d.dy.abs() < 5.0;
+                    if let Some(dragged) = st.dragging_part.take() {
+                        if d.cancelled() && st.drag_undo_pushed {
+                            st.undo();
+                            st.status_msg = format!("Cancelled move of {dragged}");
+                        } else if is_click && !st.drag_undo_pushed {
+                            st.status_msg = format!("Selected {dragged} · Drag to move · [R] Rotate · [Del] Delete");
+                        } else {
+                            st.status_msg = format!("Moved {dragged} (Ctrl+S saves layout sidecar)");
+                        }
+                        st.drag_undo_pushed = false;
+                        return;
+                    }
+
+                    if st.pan_active {
+                        st.pan_active = false;
+                        if !is_click {
+                            if d.cancelled() {
+                                st.pan = st.pan_start;
+                            } else if d.dx.is_finite() && d.dy.is_finite() {
+                                st.pan = [st.pan_start[0] + d.dx, st.pan_start[1] + d.dy];
                             }
                             return;
                         }
-                        CanvasTool::Label => {
+                    }
+
+                    match st.tool {
+                        CanvasTool::Wire => {
+                            let started_here = st.wire_started_this_press;
+                            st.wire_started_this_press = false;
+                            let hit = st.hit_test_wire_target(d.x, d.y);
+                            if !is_click {
+                                // Drag-from-source-to-target gesture!
+                                if let Some(end_target) = hit {
+                                    if let Some(start_target) = st.wire_start.clone() {
+                                        if !start_target.same_endpoint(&end_target) {
+                                            st.cancel_wire();
+                                            st.connect_wire_targets(start_target, end_target);
+                                        }
+                                    }
+                                }
+                            } else if !started_here {
+                                // Click while already drawing a wire:
+                                // - On Pin / Rail / Wire -> finish connection!
+                                // - On empty canvas -> commit KiCad corner waypoint and keep drawing!
+                                if let Some(end_target) = hit {
+                                    if let Some(start_target) = st.wire_start.take() {
+                                        st.wire_waypoints.clear();
+                                        st.connect_wire_targets(start_target, end_target);
+                                    }
+                                } else if st.wire_start.is_some() {
+                                    let (wx, wy) = st.screen_to_world(d.x, d.y);
+                                    st.push_wire_waypoint(Point::new(snap_to_grid(wx), snap_to_grid(wy)));
+                                }
+                            }
+                        }
+                        CanvasTool::Label if is_click => {
                             if let Some((pin_ref, _)) = st.hit_test_pin(d.x, d.y) {
                                 st.attach_label_to_pin(pin_ref);
                             } else if let Some(net_name) = st.hit_test_wire(d.x, d.y) {
                                 st.rename_net_label(&net_name);
                             }
-                            return;
                         }
-                        CanvasTool::Power => {
+                        CanvasTool::Power if is_click => {
                             if let Some((pin_ref, _)) = st.hit_test_pin(d.x, d.y) {
                                 st.attach_power_to_pin(pin_ref);
                             }
-                            return;
                         }
-                        CanvasTool::Place => {
+                        CanvasTool::Place if is_click => {
                             let (wx, wy) = st.screen_to_world(d.x, d.y);
                             st.place_part_at_world(wx, wy);
-                            return;
                         }
-                        CanvasTool::Select | CanvasTool::Move => {
+                        CanvasTool::Select | CanvasTool::Move if is_click => {
                             if let Some(hit_part) = st.hit_test_symbol(d.x, d.y) {
                                 st.select_part(Some(hit_part.clone()));
                                 st.status_msg = format!("Selected {hit_part} · Drag to move · [R] Rotate · [Del] Delete");
@@ -2037,28 +2260,18 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                                 st.status_msg = format!("Selected net '{hit_net}' · [L] Relabel · [Del] Delete");
                                 return;
                             }
-                            // Click empty canvas clears spotlight selection
                             if st.selected_part.is_some() || st.selected_net.is_some() {
                                 st.selected_part = None;
                                 st.selected_net = None;
                             }
                         }
-                    }
-                }
-                if matches!(st.tool, CanvasTool::Select | CanvasTool::Move) {
-                    if d.cancelled() {
-                        st.pan = st.pan_start;
-                    } else {
-                        st.pan = [st.pan_start[0] + d.dx, st.pan_start[1] + d.dy];
+                        _ => {}
                     }
                 }
             }
         });
 
-    for ov in overlays {
-        stage = stage.child(ov);
-    }
-    stage = stage.child(hud_pill);
+    stage = stage.child(overlay_layer).child(hud_pill);
 
     if let Some(err) = &s.load_error {
         stage = stage.child(
@@ -2126,8 +2339,18 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                 return true;
             }
             if matches!(k.key, Key::Escape) {
-                if st.wire_start_pin.is_some() {
-                    st.wire_start_pin = None;
+                if st.dragging_part.take().is_some() {
+                    if st.drag_undo_pushed {
+                        st.undo();
+                        st.drag_undo_pushed = false;
+                    }
+                    st.status_msg = "Move cancelled".to_string();
+                } else if st.pan_active {
+                    st.pan = st.pan_start;
+                    st.pan_active = false;
+                } else if st.wire_start.is_some() {
+                    st.cancel_wire();
+                    st.status_msg = "Wire cancelled".to_string();
                 } else if st.tool != CanvasTool::Select {
                     st.set_tool(CanvasTool::Select);
                 } else {
@@ -2143,6 +2366,10 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                 return false;
             }
             match &k.key {
+                Key::Backspace if st.tool == CanvasTool::Wire && st.wire_start.is_some() => {
+                    st.pop_wire_waypoint();
+                    true
+                }
                 Key::Delete | Key::Backspace => {
                     st.delete_selected();
                     true
@@ -2178,6 +2405,10 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                     }
                     "g" | "G" => {
                         st.show_grid = !st.show_grid;
+                        true
+                    }
+                    " " | "/" if st.tool == CanvasTool::Wire => {
+                        st.toggle_wire_posture();
                         true
                     }
                     _ => false,
