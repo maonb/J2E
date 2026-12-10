@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/j2e-core",
+    "crates/j2e-parts",
     "crates/j2e-kicad",
     "crates/j2e-sch-layout",
     "crates/j2e-studio",

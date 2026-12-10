@@ -71,13 +71,13 @@ fn sexpr_parse_quoted_string_with_escapes() {
 
 #[test]
 fn sexpr_parse_floats() {
-    let input = "(coords 3.14 -2.5 0.0)";
+    let input = "(coords 2.54 -2.5 0.0)";
     let expr = parse_sexpr(input).expect("should parse");
     match &expr {
         SExpr::List(items) => {
             assert_eq!(items.len(), 4);
             assert_eq!(items[0].as_str(), Some("coords"));
-            assert_eq!(items[1].as_f64(), Some(3.14));
+            assert_eq!(items[1].as_f64(), Some(2.54));
             assert_eq!(items[2].as_f64(), Some(-2.5));
             assert_eq!(items[3].as_f64(), Some(0.0));
         }

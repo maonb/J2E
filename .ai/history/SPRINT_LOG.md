@@ -32,6 +32,38 @@ This log records every 3-person AI team sprint, subagent branch ownership (to pr
 
 ---
 
+## Sprint: `parts-core-and-full-pin-ux` — 2026-12-10
+- **Lead Branch**: `lead/parts-core-and-full-pin-ux` (base: `main`)
+- **Status**: `READY_FOR_USER_MERGE`
+
+### Task & Ownership Manifest (Anti-Duplication)
+| Engineer | Branch | Assigned Paths | Task Summary | Review Status |
+| :--- | :--- | :--- | :--- | :--- |
+| `lead-architect` | `lead/parts-core-and-full-pin-ux` | `Cargo.toml`, `crates/j2e-core/`, `crates/j2e-parts/`, `examples/02_buck_3v3.mao`, `crates/j2e-kicad/tests/kicad_tests.rs`, `crates/j2e-sch-layout/tests/layout_tests.rs`, `.ai/history/` | Fix `BUG-001`..`BUG-003`; upgrade `j2e-core` (`no_connect`, `PinElecType`, `PinInfo`, `ERC009`/`ERC010`); build `crates/j2e-parts` (`.kicad_sym`, `.mao.part`, Smart Defaults, `ai_digest`, `PartResolver`) + 64/100-pin layout integration test | OWNER (`05527ad`) |
+| `layout-studio-engineer` | `agent/layout-studio/full-pins-and-multi-unit` | `crates/j2e-sch-layout/`, `crates/j2e-studio/` | Remove blind NC pin pruning; add `LayoutOptions` (`fold_unconnected_pins: false` default), Multi-Unit / Auto-Bank rendering (`U1A`, `U1B`...), `no_connect` (`×`), interactive 100% pin snap targets, `X` hotkey, `Fold Unused` toggle, and searchable Pinout Inspector (`4555c94`) | MERGED (`--no-ff`) |
+| `qa-local-worker` | `agent/qa-local/parts-and-100pin-tests` | `crates/j2e-parts/tests/`, `crates/j2e-core/tests/erc_parts_tests.rs`, `examples/mocks/` | Drive `claude_worker` local GPUs to build `j2e-parts` (27 tests) + `ERC009`/`ERC010` (10 tests) and 64/100-pin Zero-XY MCU `.mao`/`.mao.part` mocks (`9449121`) | MERGED (`--no-ff`) |
+
+### Verification Gate
+- `cargo test --workspace`: **PASS** (118 passed, 0 failed: `j2e-core` 31+10, `j2e-kicad` 11, `j2e-parts` 27, `j2e-sch-layout` 21+6, `j2e-studio` 12)
+- `cargo clippy --workspace --all-targets -- -D warnings`: **PASS** (0 errors, 0 warnings)
+- `j2e check` (`examples/*.mao` + `examples/mocks/valid_*.mao`): **PASS** (6/6 passed with 0 errors, 0 warnings)
+- Deterministic SVG diff (`02_buck_3v3.mao`): **PASS** (empty diff)
+- Zero-XY audit (`examples/**/*.mao`, `examples/**/*.mao.part`): **PASS** (0 violations)
+
+### Team Engineering Opinions & Constructive Proposals
+- `lead-architect`:
+  1. Cleaned `BUG-001`..`BUG-003` from `.ai/history/BUG_TRACKER.md`; logged 3 newly surfaced P2/P3 out-of-scope bugs (`BUG-004` `.mao.part` `pins:`/`type:` + duplicate `num` check, `BUG-005` `ERC003` on `no_connect`, `BUG-006` `j2e-cli` `PartResolver` wiring) to close in Sprint 2 prep.
+  2. Verified 64-pin & 100-pin `.mao.part` MCU mocks end-to-end across `j2e-parts` -> `j2e-sch-layout` (`U1A`..`U1D`, 100% pins visible, `pin-nc` + `pin-free` SVG markers, deterministic render).
+- `layout-studio-engineer`:
+  1. Wire `PartResolver` into `j2e-cli` `layout` & `render` (alongside `check`, tracked as `BUG-006`) so CLI output matches Studio's multi-unit banks and pin numbers.
+  2. Add bounding-box clearance nudge on `router.rs`'s `mid_x` Z-route so stacked multi-unit boxes (`U1A`..`U1D`) never cross sibling unit bounds.
+  3. Next sprint (`lead/authentic-kicad-live-sync`): connect `j2e-kicad` companion project sync directly into `StudioState::save_to_disk()`.
+- `qa-local-worker`:
+  1. Align `mao_part.rs` with `specs/mao-part-v0.1.md` (`pins:` single-unit wrapper, per-pin `type:` override, duplicate physical `num` check — logged as `BUG-004`).
+  2. Consider catalog-assisted `ERC003` fallback for `alt_names` / physical `number` matching even when `PartDef.pins` is populated.
+
+---
+
 ## Sprint: `studio-edit-ux` — 2026-12-10
 - **Lead Branch**: `lead/studio-edit-ux` (base: `main`)
 - **Status**: `READY_FOR_USER_MERGE`

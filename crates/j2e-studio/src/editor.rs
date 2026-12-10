@@ -6,7 +6,9 @@ use indexmap::IndexMap;
 use j2e_core::ast::{MaoDocument, PartDef, RailDef};
 use j2e_core::erc::ErcReport;
 use j2e_core::netlist::{Netlist, PinRef};
+use j2e_parts::{PartResolver, ResolvedPart};
 use j2e_sch_layout::scene::{PartPlacementOverride, Point, SchematicScene};
+use j2e_sch_layout::{layout_schematic_with_options, LayoutOptions};
 use rune::TextEdit;
 
 pub const GRID_STEP: f64 = 24.0;
@@ -42,6 +44,8 @@ pub enum CanvasTool {
     Power,
     /// Click anywhere on canvas to drop a new component (`A`).
     Place,
+    /// Click any pin to toggle no_connect (×) marker (X).
+    NoConnect,
 }
 
 /// Interactive snap endpoint for KiCad-grade Wire Mode (`W`).
@@ -131,6 +135,12 @@ pub struct StudioState {
     pub netlist: Option<Netlist>,
     pub erc: Option<ErcReport>,
     pub scene: Option<SchematicScene>,
+    pub resolved_parts: HashMap<String, ResolvedPart>,
+    pub fold_unused_pins: bool,
+    pub pin_search: TextEdit,
+    pub selected_unit: Option<String>,
+    pub dragging_unit: Option<String>,
+    pub hovered_unit: Option<String>,
 
     // Viewport & interactive cursor/drag state
     pub viewport_size: [f32; 2],
@@ -340,7 +350,7 @@ impl StudioState {
             last_poll_t: 0.0,
             reload_count: 0,
             load_error: None,
-            status_msg: "Ready · Keys: [W] Wire · [M] Move · [R] Rotate · [L] Label · [P] Power · [A] Place · [Del] Delete".to_string(),
+            status_msg: "Ready · Keys: [W] Wire · [M] Move · [R] Rotate · [L] Label · [P] Power · [A] Place · [Del] Delete · [X] NC".to_string(),
             doc: None,
             overrides: HashMap::new(),
             undo_stack: Vec::new(),
@@ -349,6 +359,12 @@ impl StudioState {
             netlist: None,
             erc: None,
             scene: None,
+            resolved_parts: HashMap::new(),
+            fold_unused_pins: false,
+            pin_search: TextEdit::new(""),
+            selected_unit: None,
+            dragging_unit: None,
+            hovered_unit: None,
             viewport_size: [980.0, 740.0],
             pan: [24.0, 20.0],
             pan_start: [24.0, 20.0],
@@ -411,6 +427,7 @@ impl StudioState {
         self.wire_waypoints.clear();
         self.wire_started_this_press = false;
         self.dragging_part = None;
+        self.dragging_unit = None;
         self.dragging_standalone_rail = None;
         self.drag_undo_pushed = false;
         self.pan_active = false;
@@ -421,6 +438,7 @@ impl StudioState {
             CanvasTool::Label => format!("Label [L] · Click any Pin or Wire to label '{}'", self.active_label_edit.text.trim()),
             CanvasTool::Power => format!("Power [P] · Click any Pin to attach rail({})", self.active_power_rail),
             CanvasTool::Place => format!("Place [A] · Click canvas to drop {} ({}) · Right-click cancels", self.new_part_ref.text.trim(), self.new_part_type),
+            CanvasTool::NoConnect => "NoConnect [X] · Click any Pin to toggle no_connect (×) marker".to_string(),
         };
     }
 
@@ -489,6 +507,10 @@ impl StudioState {
         self.pan_active = false;
         self.sidebar_page = 0;
         self.search_query = TextEdit::new("");
+        self.selected_unit = None;
+        self.dragging_unit = None;
+        self.hovered_unit = None;
+        self.pin_search = TextEdit::new("");
         self.reload_count = 0;
         self.dirty = false;
         self.undo_stack.clear();
@@ -513,12 +535,21 @@ impl StudioState {
         match j2e_core::parse_mao_file(&self.file_path) {
             Ok((doc, statements)) => {
                 let netlist = j2e_core::netlist::compile_netlist(&doc, &statements);
-                let report = j2e_core::erc::run_erc(&netlist);
-                let scene = j2e_sch_layout::layout_schematic_with_overrides(&netlist, &self.overrides);
+                let resolver = PartResolver::for_mao_path(&self.file_path);
+                let resolved_parts = resolver.resolve_netlist_parts(&netlist);
+                let catalog = resolver.build_erc_catalog(&netlist);
+                let report = j2e_core::run_erc_with_catalog(&netlist, &catalog);
+                let options = LayoutOptions {
+                    fold_unconnected_pins: self.fold_unused_pins,
+                    split_multi_unit: true,
+                    resolved_parts: resolved_parts.clone(),
+                };
+                let scene = layout_schematic_with_options(&netlist, &self.overrides, &options);
                 self.doc = Some(doc);
                 self.netlist = Some(netlist);
                 self.erc = Some(report);
                 self.scene = Some(scene);
+                self.resolved_parts = resolved_parts;
                 self.load_error = None;
                 self.dirty = false;
                 self.reload_count += 1;
@@ -544,17 +575,34 @@ impl StudioState {
             }
         }
         let netlist = j2e_core::netlist::compile_netlist(doc, &statements);
-        let report = j2e_core::erc::run_erc(&netlist);
-        let scene = j2e_sch_layout::layout_schematic_with_overrides(&netlist, &self.overrides);
+        let resolver = PartResolver::for_mao_path(&self.file_path);
+        let resolved_parts = resolver.resolve_netlist_parts(&netlist);
+        let catalog = resolver.build_erc_catalog(&netlist);
+        let report = j2e_core::run_erc_with_catalog(&netlist, &catalog);
+        let options = LayoutOptions {
+            fold_unconnected_pins: self.fold_unused_pins,
+            split_multi_unit: true,
+            resolved_parts: resolved_parts.clone(),
+        };
+        let scene = layout_schematic_with_options(&netlist, &self.overrides, &options);
         self.netlist = Some(netlist);
         self.erc = Some(report);
         self.scene = Some(scene);
+        self.resolved_parts = resolved_parts;
         self.load_error = None;
     }
 
     pub fn relayout_only(&mut self) {
         if let Some(nl) = &self.netlist {
-            self.scene = Some(j2e_sch_layout::layout_schematic_with_overrides(nl, &self.overrides));
+            self.scene = Some(layout_schematic_with_options(
+                nl,
+                &self.overrides,
+                &LayoutOptions {
+                    fold_unconnected_pins: self.fold_unused_pins,
+                    split_multi_unit: true,
+                    resolved_parts: self.resolved_parts.clone(),
+                },
+            ));
         }
     }
 
@@ -567,7 +615,7 @@ impl StudioState {
             .map(|sc| {
                 sc.symbols
                     .iter()
-                    .map(|sy| (sy.refdes.clone(), sy.bounds.center()))
+                    .map(|sy| (sy.override_key().to_string(), sy.bounds.center()))
                     .collect()
             })
             .unwrap_or_default();
@@ -579,12 +627,13 @@ impl StudioState {
         let mut adjusted = false;
         if let Some(scene) = &self.scene {
             for sym in &scene.symbols {
-                if let Some(&prev_c) = prev_centers.get(&sym.refdes) {
+                let key = sym.override_key().to_string();
+                if let Some(&prev_c) = prev_centers.get(&key) {
                     let new_c = sym.bounds.center();
                     let shift_x = prev_c.x - new_c.x;
                     let shift_y = prev_c.y - new_c.y;
                     if shift_x.abs() > 0.5 || shift_y.abs() > 0.5 {
-                        let entry = self.overrides.entry(sym.refdes.clone()).or_default();
+                        let entry = self.overrides.entry(key).or_default();
                         entry.dx += shift_x;
                         entry.dy += shift_y;
                         adjusted = true;
@@ -703,7 +752,24 @@ impl StudioState {
     pub fn select_part(&mut self, refdes: Option<String>) {
         self.selected_net = None;
         self.selected_standalone_rail = None;
+        self.selected_part = refdes.clone();
+        self.selected_unit = refdes
+            .as_ref()
+            .and_then(|r| {
+                self.scene
+                    .as_ref()
+                    .and_then(|sc| sc.symbols.iter().find(|s| &s.refdes == r))
+                    .map(|s| s.override_key().to_string())
+            })
+            .or_else(|| refdes.clone());
+        self.sync_selected_part_form();
+    }
+
+    pub fn select_part_unit(&mut self, refdes: Option<String>, unit_key: Option<String>) {
+        self.selected_net = None;
+        self.selected_standalone_rail = None;
         self.selected_part = refdes;
+        self.selected_unit = unit_key;
         self.sync_selected_part_form();
     }
 
@@ -725,7 +791,8 @@ impl StudioState {
             return;
         };
         self.push_undo();
-        let entry = self.overrides.entry(refdes.clone()).or_default();
+        let key = self.selected_unit.clone().unwrap_or_else(|| refdes.clone());
+        let entry = self.overrides.entry(key).or_default();
         entry.rotation_steps = (entry.rotation_steps + 1) % 4;
         let deg = entry.rotation_steps as u16 * 90;
         self.dirty = true;
@@ -1384,7 +1451,19 @@ impl StudioState {
             doc.nets.retain(|n| !stmt_contains_part(n, &refdes));
         }
         self.overrides.remove(&refdes);
+        if let Some(sc) = &self.scene {
+            let keys: Vec<String> = sc
+                .symbols
+                .iter()
+                .filter(|s| s.refdes == refdes)
+                .map(|s| s.override_key().to_string())
+                .collect();
+            for k in keys {
+                self.overrides.remove(&k);
+            }
+        }
         self.selected_part = None;
+        self.selected_unit = None;
         self.dirty = true;
         self.recompile_from_doc();
         self.suggest_next_refdes();
@@ -1471,6 +1550,7 @@ impl StudioState {
                     pkg: if pkg.is_empty() { None } else { Some(pkg) },
                     role: None,
                     pins,
+                    no_connect: Vec::new(),
                     attrs: IndexMap::new(),
                 },
             );
@@ -1621,10 +1701,17 @@ impl StudioState {
         }
         if let Some(net) = self.netlist.as_ref().and_then(|nl| nl.nets.get(net_name)) {
             for pin_ref in &net.pins {
-                if let Some(sym) = scene.symbols.iter().find(|s| s.refdes == pin_ref.part) {
+                let matching: Vec<_> =
+                    scene.symbols.iter().filter(|s| s.refdes == pin_ref.part).collect();
+                let mut found = false;
+                for sym in &matching {
                     if let Some(p) = sym.pins.iter().find(|p| p.name == pin_ref.pin) {
                         include(p.tip_pt.x, p.tip_pt.y);
-                    } else {
+                        found = true;
+                    }
+                }
+                if !found {
+                    if let Some(sym) = matching.first() {
                         let c = sym.bounds.center();
                         include(c.x, c.y);
                     }
@@ -1651,6 +1738,16 @@ impl StudioState {
 
     /// Click-to-locate handler for ERC diagnostics (supports part, `PART.PIN`, or net name).
     pub fn focus_erc_target(&mut self, target: &str) {
+        if let Some((p, pin)) = target.split_once('.') {
+            if self
+                .netlist
+                .as_ref()
+                .is_some_and(|nl| nl.parts.contains_key(p))
+            {
+                self.focus_pin(p, pin);
+                return;
+            }
+        }
         let part_candidate = target.split('.').next().unwrap_or(target);
         if self
             .netlist
@@ -1678,6 +1775,88 @@ impl StudioState {
             self.selected_net = Some(target.to_string());
             self.center_on_net(target);
             self.status_msg = format!("Located ERC target net '{target}'");
+        }
+    }
+
+    pub fn toggle_fold_unused_pins(&mut self) {
+        self.fold_unused_pins = !self.fold_unused_pins;
+        self.relayout_only();
+        self.status_msg = if self.fold_unused_pins {
+            "Folded unused pins".to_string()
+        } else {
+            "Unfolded unused pins".to_string()
+        };
+    }
+
+    pub fn toggle_pin_no_connect(&mut self, part: &str, pin: &str) {
+        if !self
+            .doc
+            .as_ref()
+            .is_some_and(|doc| doc.parts.contains_key(part))
+        {
+            return;
+        }
+        let resolved_pin = self
+            .resolved_parts
+            .get(part)
+            .and_then(|rp| rp.find_pin(pin))
+            .cloned();
+        self.push_undo();
+        let doc = self.doc.as_mut().expect("checked above");
+        let part_entry = &mut doc.parts[part];
+        let before = part_entry.no_connect.len();
+        part_entry
+            .no_connect
+            .retain(|nc| nc != pin && !resolved_pin.as_ref().is_some_and(|rp| rp.matches(nc)));
+        let removed = part_entry.no_connect.len() < before;
+        if removed {
+            self.status_msg = format!("Cleared no-connect on {part}.{pin}");
+        } else {
+            part_entry.no_connect.push(pin.to_string());
+            self.status_msg = format!("Marked {part}.{pin} as no-connect");
+        }
+        self.dirty = true;
+        self.recompile_preserving_positions();
+    }
+
+    pub fn focus_pin(&mut self, part: &str, pin: &str) {
+        let mut found: Option<(String, Point)> = None;
+        if let Some(scene) = &self.scene {
+            for sym in &scene.symbols {
+                if sym.refdes != part {
+                    continue;
+                }
+                if let Some(p) = sym
+                    .pins
+                    .iter()
+                    .find(|p| p.name == pin || p.number.as_deref() == Some(pin))
+                {
+                    found = Some((sym.override_key().to_string(), p.tip_pt));
+                    break;
+                }
+            }
+        }
+        match found {
+            Some((unit_key, pt)) => {
+                self.select_part_unit(Some(part.to_string()), Some(unit_key));
+                if self.zoom < 0.90 {
+                    self.zoom = 0.90;
+                }
+                self.center_on_world(pt.x, pt.y);
+                self.status_msg = format!("Focused pin {part}.{pin}");
+            }
+            None => {
+                self.select_part_unit(Some(part.to_string()), None);
+                if let Some(center) = self
+                    .scene
+                    .as_ref()
+                    .and_then(|sc| sc.symbols.iter().find(|sy| sy.refdes == part))
+                    .map(|sy| sy.bounds.center())
+                {
+                    self.center_on_world(center.x, center.y);
+                }
+                self.status_msg = format!("Pin {part}.{pin} is folded; centered on {part}");
+            }
         }
     }
 
@@ -1819,7 +1998,7 @@ impl StudioState {
         None
     }
 
-    pub fn hit_test_symbol(&self, sx: f32, sy: f32) -> Option<String> {
+    pub fn hit_test_symbol_unit(&self, sx: f32, sy: f32) -> Option<(String, String)> {
         let (wx, wy) = self.screen_to_world(sx, sy);
         let scene = self.scene.as_ref()?;
         for sym in &scene.symbols {
@@ -1828,10 +2007,15 @@ impl StudioState {
                 && wy >= sym.bounds.y - 8.0
                 && wy <= sym.bounds.bottom() + 8.0
             {
-                return Some(sym.refdes.clone());
+                return Some((sym.refdes.clone(), sym.override_key().to_string()));
             }
         }
         None
+    }
+
+    pub fn hit_test_symbol(&self, sx: f32, sy: f32) -> Option<String> {
+        self.hit_test_symbol_unit(sx, sy)
+            .map(|(r, _)| r)
     }
 
     /// Hit-test orthogonal wires within 8px screen distance to select or label nets directly on canvas.
@@ -2302,5 +2486,123 @@ mod tests {
 
         let _ = std::fs::remove_file(&tmp_path);
         let _ = std::fs::remove_file(&sidecar_path);
+    }
+
+    #[test]
+    fn toggle_pin_no_connect_updates_doc_layout_focus_fold_and_zero_xy() {
+        let mut pins: Vec<String> = vec!["VDD".into(), "GND".into()];
+        for i in 0..30 {
+            pins.push(format!("PA{i}"));
+        }
+        let pins_yaml = pins
+            .iter()
+            .map(|p| format!("\"{p}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mao = format!(
+            r#"mao: "0.1"
+project: "Studio_FullPin_NC_Test"
+rails:
+  VCC_3V3: {{ voltage: "3.3V" }}
+  GND: {{ reference: true }}
+parts:
+  U1:
+    type: "ic"
+    role: "MCU"
+    pins: [{pins_yaml}]
+  R1:
+    type: "res"
+    val: "10k"
+    pins: ["1", "2"]
+nets:
+  - rail(VCC_3V3) --> U1.VDD
+  - U1.GND --> rail(GND)
+  - U1.PA0 --> R1.1
+  - R1.2 --> rail(GND)
+"#
+        );
+
+        let tmp_path = std::env::temp_dir().join("j2e_studio_full_pin_nc_test.mao");
+        std::fs::write(&tmp_path, mao).expect("write temp mao");
+
+        let mut st = StudioState::load(tmp_path.clone());
+        assert!(!st.fold_unused_pins);
+        let u1_units: Vec<_> = st
+            .scene
+            .as_ref()
+            .unwrap()
+            .symbols
+            .iter()
+            .filter(|s| s.refdes == "U1")
+            .collect();
+        assert!(u1_units.len() >= 2, "32-pin IC should auto-bank into U1A, U1B...");
+        let total_u1_pins: usize = u1_units.iter().map(|s| s.pins.len()).sum();
+        assert_eq!(total_u1_pins, 32, "100% of pins must be visible by default");
+
+        let u1a_c = u1_units[0].bounds.center();
+        let u1b_c = u1_units[1].bounds.center();
+
+        st.toggle_pin_no_connect("U1", "PA1");
+        assert!(st.dirty);
+        assert_eq!(st.doc.as_ref().unwrap().parts["U1"].no_connect, vec!["PA1"]);
+        let pa1_nc = st
+            .scene
+            .as_ref()
+            .unwrap()
+            .symbols
+            .iter()
+            .filter(|s| s.refdes == "U1")
+            .flat_map(|s| s.pins.iter())
+            .find(|p| p.name == "PA1")
+            .unwrap()
+            .is_no_connect;
+        assert!(pa1_nc);
+
+        let u1_units_after: Vec<_> = st
+            .scene
+            .as_ref()
+            .unwrap()
+            .symbols
+            .iter()
+            .filter(|s| s.refdes == "U1")
+            .collect();
+        assert!((u1_units_after[0].bounds.center().x - u1a_c.x).abs() < 1e-3);
+        assert!((u1_units_after[1].bounds.center().x - u1b_c.x).abs() < 1e-3);
+
+        st.undo();
+        assert!(st.doc.as_ref().unwrap().parts["U1"].no_connect.is_empty());
+        st.redo();
+        assert_eq!(st.doc.as_ref().unwrap().parts["U1"].no_connect, vec!["PA1"]);
+        st.toggle_pin_no_connect("U1", "PA1");
+        assert!(st.doc.as_ref().unwrap().parts["U1"].no_connect.is_empty());
+
+        st.toggle_fold_unused_pins();
+        assert!(st.fold_unused_pins);
+        let folded_count: usize = st
+            .scene
+            .as_ref()
+            .unwrap()
+            .symbols
+            .iter()
+            .filter(|s| s.refdes == "U1")
+            .map(|s| s.pins.len())
+            .sum();
+        assert!(folded_count < 32);
+        st.toggle_fold_unused_pins();
+        assert!(!st.fold_unused_pins);
+
+        st.focus_pin("U1", "PA25");
+        assert_eq!(st.selected_part.as_deref(), Some("U1"));
+        assert!(st.selected_unit.is_some());
+
+        st.toggle_pin_no_connect("U1", "PA1");
+        st.save_to_disk();
+        let saved = std::fs::read_to_string(&tmp_path).expect("read saved mao");
+        assert!(saved.contains("no_connect:"));
+        assert!(!saved.contains("dx:"));
+        assert!(!saved.contains("dy:"));
+        assert!(!saved.contains("x:"));
+        assert!(!saved.contains("y:"));
+        let _ = std::fs::remove_file(&tmp_path);
     }
 }

@@ -267,7 +267,7 @@ pub fn compile_netlist(doc: &MaoDocument, statements: &[WireStatement]) -> Netli
                                         format!("BUS_{unnamed_bus_counter:02}")
                                     }
                                 };
-                                for (i, (p_l, p_r)) in lp.into_iter().zip(rp.into_iter()).enumerate()
+                                for (i, (p_l, p_r)) in lp.into_iter().zip(rp).enumerate()
                                 {
                                     let net_name = format!("{bus_base}_{i}");
                                     let id_l = table.intern(NodeKey::Pin(p_l));

@@ -12,9 +12,9 @@ Single source of truth for **active** bugs discovered by any engineer/subagent *
 
 | ID | Severity | Crate / Area | Summary | Status | Reported By |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `BUG-001` | `P1` | `examples/02_buck_3v3.mao` & `j2e-sch-layout` | `02_buck_3v3.mao` edited in Studio lost `U1.VSENSE` / `FB_NODE`, breaking `test_02_buck_3v3_multi_pin_junctions` | `OPEN` | `lead-architect` |
-| `BUG-002` | `P3` | `j2e-kicad` (`tests/kicad_tests.rs:L80`) | `clippy::approx_constant` (`3.14`) blocks `cargo clippy --workspace --all-targets` | `OPEN` | `lead-architect` |
-| `BUG-003` | `P3` | `j2e-core` (`src/netlist.rs:L270`) | `clippy::useless_conversion` warning on `.zip(rp.into_iter())` | `OPEN` | `lead-architect` |
+| `BUG-004` | `P2` | `j2e-parts` (`src/mao_part.rs`) | `.mao.part` parser ignores `pins:` single-unit wrapper and per-pin `type:` override documented in `specs/mao-part-v0.1.md`, and does not reject duplicate physical `num` across units | `OPEN` | `qa-local-worker` |
+| `BUG-005` | `P3` | `j2e-core` (`src/erc.rs`) | `ERC003` does not validate `PartDef.no_connect` entries against `pins:` / catalog, so typos in `no_connect` pass silently | `OPEN` | `layout-studio-engineer` |
+| `BUG-006` | `P2` | `j2e-cli` (`src/main.rs`) | `j2e check` / `layout` / `render` do not yet wire `PartResolver` + `run_erc_with_catalog` + `LayoutOptions.resolved_parts` | `OPEN` | `qa-local-worker` & `layout-studio-engineer` |
 
 **Severity**: `P0` (Crash/Data Loss/Zero-XY Breach) · `P1` (Incorrect EDA/ERC/Layout Output) · `P2` (Edge Case/Perf/UX) · `P3` (Minor/Tech Debt)  
 **Active Status**: `OPEN` · `TRIAGED` · `IN_PROGRESS` *(delete entry once fixed & verified)*
@@ -25,30 +25,30 @@ Single source of truth for **active** bugs discovered by any engineer/subagent *
 
 *(Add new active entries below using the template; DELETE the entry completely once fixed.)*
 
-### BUG-001 — `examples/02_buck_3v3.mao` missing `U1.VSENSE` (`FB_NODE`) breaks `layout_tests::test_02_buck_3v3_multi_pin_junctions`
-- **Severity**: P1 | **Status**: OPEN | **Crate**: `examples/` & `j2e-sch-layout`
-- **Location**: `examples/02_buck_3v3.mao:L114-L130` & `crates/j2e-sch-layout/tests/layout_tests.rs:L130`
-- **Discovered In**: Sprint `philosophy-parts-live-sync` / Branch `lead/philosophy-parts-live-sync` by `lead-architect`
-- **Repro / Evidence**: `cargo test -p j2e-sch-layout --test layout_tests` fails (`Expected junctions for FB_NODE net`) because commit `746754d` saved an interactive Studio edit of `examples/02_buck_3v3.mao` that disconnected `U1.VSENSE` and removed the `FB_NODE` net name.
-- **Suggested Fix**: Restore `U1.VSENSE` feedback connection (`R1.2 --[FB_NODE, sensitive:true]--> U1.VSENSE --[FB_NODE]--> R2.1`) in `examples/02_buck_3v3.mao` (or isolate golden test fixture in `examples/mocks/` so interactive Studio demos on `examples/02_buck_3v3.mao` do not break `layout_tests`).
+### BUG-004 — `.mao.part` parser misses `pins:` wrapper, per-pin `type:` override, and duplicate `num` check
+- **Severity**: P2 | **Status**: OPEN | **Crate**: `j2e-parts`
+- **Location**: `crates/j2e-parts/src/mao_part.rs:L23-L73` vs `specs/mao-part-v0.1.md:L24-L37`
+- **Discovered In**: Sprint `parts-core-and-full-pin-ux` / Branch `agent/qa-local/parts-and-100pin-tests` by `qa-local-worker`
+- **Repro / Evidence**: Single-unit `.mao.part` files wrapping pin groups under `pins:` or overriding a pin's electrical type via `type: "power_out"` silently drop `pins:`/`type:` instead of parsing them; duplicate physical `num` entries across units are not rejected.
+- **Suggested Fix**: Add `#[serde(rename = "type", default)] elec_type: Option<PinElecType>` to `MaoPartPinEntry`, optional `pins: Option<MaoPartUnit>` to `MaoPartDoc`, and a `HashSet` pad-number uniqueness check (unless `shared: true`).
 - **Notes**:
-  - `2026-12-10`: `OPEN` — Discovered during workspace verification by `lead-architect`.
+  - `2026-12-10`: `OPEN` — Reported by `qa-local-worker`, logged by `lead-architect`.
 
-### BUG-002 — `clippy::approx_constant` in `crates/j2e-kicad/tests/kicad_tests.rs:L80`
-- **Severity**: P3 | **Status**: OPEN | **Crate**: `j2e-kicad`
-- **Location**: `crates/j2e-kicad/tests/kicad_tests.rs:L80`
-- **Discovered In**: Sprint `philosophy-parts-live-sync` / Branch `lead/philosophy-parts-live-sync` by `lead-architect`
-- **Repro / Evidence**: `cargo clippy --workspace --all-targets` fails on `Some(3.14)` (`#[deny(clippy::approx_constant)]`).
-- **Suggested Fix**: Use a non-PI test float literal such as `2.54` (standard KiCad mm grid pitch) in the S-expression parser test.
-- **Notes**:
-  - `2026-12-10`: `OPEN` — Logged by `lead-architect`.
-
-### BUG-003 — `clippy::useless_conversion` in `crates/j2e-core/src/netlist.rs:L270`
+### BUG-005 — `ERC003` does not validate `PartDef.no_connect` entries against `pins:` / catalog
 - **Severity**: P3 | **Status**: OPEN | **Crate**: `j2e-core`
-- **Location**: `crates/j2e-core/src/netlist.rs:L270`
-- **Discovered In**: Sprint `philosophy-parts-live-sync` / Branch `lead/philosophy-parts-live-sync` by `lead-architect`
-- **Repro / Evidence**: `cargo clippy -p j2e-core` warns on `lp.into_iter().zip(rp.into_iter())`.
-- **Suggested Fix**: Simplify to `lp.into_iter().zip(rp)`.
+- **Location**: `crates/j2e-core/src/erc.rs:L127-L195`
+- **Discovered In**: Sprint `parts-core-and-full-pin-ux` / Branch `agent/layout-studio/full-pins-and-multi-unit` by `layout-studio-engineer`
+- **Repro / Evidence**: A typo in `parts.<REF>.no_connect` (e.g. `"PA99"`) passes `run_erc_with_catalog` without triggering `ERC003`.
+- **Suggested Fix**: Validate each entry in `part_def.no_connect` against `part_def.pins` / `catalog` with `ERC003`.
+- **Notes**:
+  - `2026-12-10`: `OPEN` — Reported by `layout-studio-engineer`, logged by `lead-architect`.
+
+### BUG-006 — `j2e-cli` `check` / `layout` / `render` do not yet wire `PartResolver`
+- **Severity**: P2 | **Status**: OPEN | **Crate**: `j2e-cli`
+- **Location**: `crates/j2e-cli/src/main.rs`
+- **Discovered In**: Sprint `parts-core-and-full-pin-ux` by `qa-local-worker` & `layout-studio-engineer`
+- **Repro / Evidence**: `j2e check` calls `j2e_core::check_mao_file` (empty catalog), so `ERC009`/`ERC010` and `local:` multi-unit banks only surface in `j2e-studio` and crate tests, not `j2e-cli` yet.
+- **Suggested Fix**: Add `j2e-parts` dependency to `j2e-cli` and wire `PartResolver::for_mao_path` into `check`, `layout`, and `render` (scheduled alongside Sprint 2/3 CLI upgrades).
 - **Notes**:
   - `2026-12-10`: `OPEN` — Logged by `lead-architect`.
 

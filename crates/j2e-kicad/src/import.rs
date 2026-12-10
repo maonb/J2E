@@ -463,6 +463,7 @@ pub fn import_kicad_sch_str(input: &str, project_name: Option<&str>) -> Result<M
                 },
                 role: None,
                 pins: pin_labels,
+                no_connect: Vec::new(),
                 attrs: IndexMap::new(),
             });
     }
