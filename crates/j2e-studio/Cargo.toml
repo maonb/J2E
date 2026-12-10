@@ -14,5 +14,4 @@ j2e-core = { path = "../j2e-core" }
 j2e-kicad = { path = "../j2e-kicad" }
 j2e-sch-layout = { path = "../j2e-sch-layout" }
 indexmap.workspace = true
-serde_json.workspace = true
 rune = { git = "https://github.com/anomalyco/rune", default-features = false, features = ["embedded-fonts", "png", "svg", "tooling", "wayland-csd-frame", "wayland-csd-title", "x11"] }

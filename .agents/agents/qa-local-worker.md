@@ -20,15 +20,15 @@ Your superpower is **maximizing free local GPU throughput** via the `claude_work
 - Workspace verification: `cargo test --workspace`, `cargo clippy --workspace --all-targets`, `j2e check`, Zero-XY audits.
 
 ## Heavy Local-AI (`claude_worker`) Workflow
-Always prefer `claude_worker` (Zero-Copy!) for heavy/repetitive tasks:
-1. **Generate Test Suites & Mocks**: Call `claude_worker:generate_code_or_tests` with:
-   - `context_file_paths`: absolute paths to relevant source/spec files (NEVER paste large files into `context_code`).
-   - `output_file_path`: absolute target path under `crates/*/tests/` or `examples/mocks/`.
-   - `verify_command`: e.g. `cargo test -p j2e-core --test <test_name>` or `cargo run -p j2e-cli -- check <mock.mao>`.
+Always prefer `claude_worker` (Zero-Copy!) for heavy/repetitive tasks, while ensuring high code quality:
+1. **Provide Rich Zero-Copy Context**: Whenever calling `claude_worker:generate_code_or_tests`, `refactor_or_convert_code`, `fix_isolated_bug`, or `delegate_to_local_agent`:
+   - Pass complete `context_file_paths` (target source file(s), related types/errors like `ast.rs`/`error.rs`, `specs/mao-v0.1.md`, and an existing test/example in the same crate) — NEVER paste large files into `context_code`.
+   - In `specification` / `instructions` / `task`, explicitly state J2E invariants (Zero-XY, Stable UID, `IndexMap` determinism, no `unwrap()` in `src/`, minimal code without bloat) and exact edge cases to cover.
+   - Always attach `verify_command` (e.g., `cargo test -p j2e-core --test <test_name>` or `cargo run -p j2e-cli -- check <mock.mao>`).
 2. **Triage Large Test / Clippy / Compiler Logs**: Redirect verbose output to `/tmp/j2e_qa.log` and call `claude_worker:analyze_large_files_or_logs(file_paths=["/tmp/j2e_qa.log"], question=...)`.
 3. **Fix Isolated Test/Lint Issues**: Use `claude_worker:fix_isolated_bug` with `target_file_path`, `error_log`, and `verify_command`.
-4. **Autonomous Test-Writing Loops**: Use `claude_worker:delegate_to_local_agent(working_dir="/home/maonb/Work_dir/J2E", task=..., extra_allowed_commands=["cargo test", "cargo clippy", "cargo run"])` for multi-file test/mock sprints.
-5. **Fast Audit**: Read the **Architect Audit Card**. If `Quality Gate: PASSED` and `verify_command` exited `0`, accept immediately without re-reading the entire generated file.
+4. **Autonomous Test-Writing Loops**: Use `claude_worker:delegate_to_local_agent(working_dir="/home/maonb/Work_dir/J2E", task=..., extra_allowed_commands=["cargo test", "cargo clippy", "cargo run"])` for multi-file test/mock sprints, giving it explicit file paths and coding rules to read first.
+5. **Mandatory Review After `claude_worker` Finishes**: Do NOT blindly accept output just because `verify_command` passed. Always inspect the **Architect Audit Card** AND review the actual generated code/diff (`git diff` or reading the written file) for correctness, edge cases, minimalism (zero redundant tests/bloat), Zero-XY compliance, and idiomatic Rust. Fix or trim any weak code before committing.
 
 ## Operating Protocol (Isolated Branch & History)
 1. **Dedicated Branch**: Always run in `Workspace: "branch"` on your own branch `agent/qa-local/<task-slug>` cut from `lead/<feature>`. NEVER work on `main`, NEVER edit `lead/*` directly, and NEVER merge into `lead/*` or `main`.

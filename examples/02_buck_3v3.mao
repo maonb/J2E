@@ -100,6 +100,17 @@ parts:
     - '2'
     attrs:
       tol: 1%
+  R3:
+    uid: c94ce4c8-fbd9-4600-a79a-d8211332482a
+    type: res
+    val: 3.16k
+    pkg: '0402'
+    role: FB_Bot
+    pins:
+    - '1'
+    - '2'
+    attrs:
+      tol: 1%
 nets:
 - rail(VIN_12V) --> U1.VIN
 - rail(VIN_12V) --> C1.1
@@ -111,9 +122,11 @@ nets:
 - rail(VCC_3V3) --> C2.1
 - C2.2 --> rail(GND)
 - rail(VCC_3V3) --> R1.1
-- R1.2 --[FB_NODE, sensitive:true]--> U1.VSENSE --[FB_NODE]--> R2.1
 - R2.2 --> rail(GND)
 - U1.GND --> rail(GND)
+- R2.1 --> R1.2
+- R2.2 --> R3.2
+- R3.1 --> R2.1
 constraints:
 - type: decouple
   target: C1

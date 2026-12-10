@@ -296,6 +296,50 @@ fn build_schematic_shape(s: &StudioState, viewport_w: f32, viewport_h: f32) -> S
         }
     }
 
+    for sr in &s.standalone_rails {
+        let [x, y] = s.world_to_screen(sr.pos.x, sr.pos.y);
+        let z = s.zoom;
+        let is_sel = s.selected_standalone_rail == Some(sr.id);
+        let is_hov = s.hovered_standalone_rail == Some(sr.id);
+        let focused = is_net_focused(s, &sr.rail_name);
+        let alpha = if spotlight && !focused && !is_hov && !is_sel { 0.45 } else { 1.0 };
+
+        if is_sel || is_hov {
+            let pad = 12.0 * z.clamp(0.6, 1.5);
+            let halo = rect_points(x - pad, y - pad, pad * 2.0, pad * 2.0);
+            let halo_col = if is_sel { pal.wire_highlight } else { pal.wire_sig };
+            shape = shape
+                .fill(halo.clone(), with_alpha(halo_col, if is_sel { 0.14 } else { 0.08 }))
+                .stroke(halo, 1.3, with_alpha(halo_col, 0.8));
+        }
+
+        let base_col = if is_sel {
+            pal.wire_highlight
+        } else if is_hov {
+            pal.wire_sig
+        } else if sr.is_ground {
+            pal.wire_gnd
+        } else {
+            pal.wire_pwr
+        };
+        let c = with_alpha(base_col, alpha);
+        if sr.is_ground {
+            shape = shape
+                .line([x - 9.0 * z, y], [x + 9.0 * z, y], 2.0 * z, LineCap::Round, c)
+                .line([x - 6.0 * z, y + 4.0 * z], [x + 6.0 * z, y + 4.0 * z], 1.8 * z, LineCap::Round, c)
+                .line([x - 3.0 * z, y + 8.0 * z], [x + 3.0 * z, y + 8.0 * z], 1.6 * z, LineCap::Round, c);
+        } else {
+            let tri = vec![
+                [x, y - 8.0 * z],
+                [x - 6.0 * z, y],
+                [x + 6.0 * z, y],
+                [x, y - 8.0 * z],
+            ];
+            shape = shape.stroke(tri, 1.8 * z, c);
+        }
+        shape = shape.line([x, y], [x, y], (4.5 * z).max(2.8), LineCap::Round, c);
+    }
+
     // 5. Component symbols & pin stubs
     for sym in &scene.symbols {
         let is_selected = s.selected_part.as_deref() == Some(sym.refdes.as_str());
@@ -523,6 +567,35 @@ fn build_schematic_shape(s: &StudioState, viewport_w: f32, viewport_h: f32) -> S
                 .stroke(ghost, 1.8, with_alpha(pal.wire_gnd, 0.90))
                 .line([cx - 6.0, cy], [cx + 6.0, cy], 1.2, LineCap::Round, with_alpha(pal.wire_gnd, 0.7))
                 .line([cx, cy - 6.0], [cx, cy + 6.0], 1.2, LineCap::Round, with_alpha(pal.wire_gnd, 0.7));
+        }
+    }
+
+    // 9. Live Ghost Power/GND Rail Preview in Power (`P`) mode when not snapped to a pin
+    if s.tool == CanvasTool::Power && s.cursor_in_canvas && s.hovered_pin.is_none() {
+        if let Some(([cx, cy], _)) = snapped_cursor {
+            let z = s.zoom;
+            let is_gnd = s
+                .doc
+                .as_ref()
+                .and_then(|d| d.rails.get(s.active_power_rail.trim()))
+                .map(|r| r.reference)
+                .unwrap_or_else(|| editor::is_ground_rail_name(s.active_power_rail.trim()));
+            let c = with_alpha(if is_gnd { pal.wire_gnd } else { pal.wire_pwr }, 0.72);
+            if is_gnd {
+                shape = shape
+                    .line([cx - 9.0 * z, cy], [cx + 9.0 * z, cy], 2.0 * z, LineCap::Round, c)
+                    .line([cx - 6.0 * z, cy + 4.0 * z], [cx + 6.0 * z, cy + 4.0 * z], 1.8 * z, LineCap::Round, c)
+                    .line([cx - 3.0 * z, cy + 8.0 * z], [cx + 3.0 * z, cy + 8.0 * z], 1.6 * z, LineCap::Round, c);
+            } else {
+                let tri = vec![
+                    [cx, cy - 8.0 * z],
+                    [cx - 6.0 * z, cy],
+                    [cx + 6.0 * z, cy],
+                    [cx, cy - 8.0 * z],
+                ];
+                shape = shape.stroke(tri, 1.8 * z, c);
+            }
+            shape = shape.line([cx, cy], [cx, cy], (4.5 * z).max(2.8), LineCap::Round, c);
         }
     }
 
@@ -960,12 +1033,8 @@ fn tool_rail(s: &StudioState) -> El {
             st.export_kicad_beside_file();
         }))
         .child(el().grow(1.0))
-        .child(rail_button("rail-auto", "RESET", "", !s.overrides.is_empty(), pal, |st| {
-            st.push_undo();
-            st.overrides.clear();
-            st.relayout_only();
-            st.dirty = true;
-            st.status_msg = "Reset all parts to clean Auto-Layout".to_string();
+        .child(rail_button("rail-auto", "LAYOUT", "^L", !s.overrides.is_empty(), pal, |st| {
+            st.refresh_layout();
         }))
 }
 
@@ -1099,7 +1168,7 @@ fn tool_quick_bar(s: &StudioState) -> Option<El> {
                         .child(text(rname).font(mono_bold(10.0)).color(if active { pal.wire_highlight } else { pal.txt_primary })),
                 );
             }
-            Some(bar.child(text("Click any Pin tip to attach").font(mono(10.0)).color(pal.txt_muted)))
+            Some(bar.child(text("Click Pin to attach · Click empty canvas to drop standalone").font(mono(10.0)).color(pal.txt_muted)))
         }
         CanvasTool::Place => {
             let tpill = |key: &'static str, lbl: &'static str, kind: &'static str| {
@@ -1191,6 +1260,65 @@ fn property_card(s: &StudioState) -> El {
         .fill(pal.bg_card)
         .border(1.0, pal.border);
 
+    if let Some(rail_id) = s.selected_standalone_rail {
+        if let Some(sr) = s.standalone_rails.iter().find(|r| r.id == rail_id) {
+            let inner = col()
+                .key("prop-standalone-rail")
+                .w_full()
+                .gap(6.0)
+                .child(
+                    row()
+                        .w_full()
+                        .items_center()
+                        .gap(6.0)
+                        .child(
+                            text(format!("STANDALONE RAIL: {}", sr.rail_name))
+                                .font(mono_bold(10.5))
+                                .color(pal.wire_highlight)
+                                .grow(1.0),
+                        )
+                        .child(
+                            el().key("btn-clear-sel-rail")
+                                .role("button")
+                                .px(6.0)
+                                .h(20.0)
+                                .center()
+                                .radius(4.0)
+                                .fill(pal.bg_panel)
+                                .border(1.0, pal.border)
+                                .cursor(Cursor::Pointer)
+                                .on_press(|st: &mut StudioState| {
+                                    st.selected_standalone_rail = None;
+                                })
+                                .child(text("×").font(mono_bold(10.0)).color(pal.txt_muted)),
+                        ),
+                )
+                .child(
+                    text(format!("Pos: ({:.0}, {:.0}) · {}", sr.pos.x, sr.pos.y, if sr.is_ground { "GND" } else { "PWR" }))
+                        .font(mono(10.0))
+                        .color(pal.txt_muted),
+                )
+                .child(
+                    text("Use [W] Wire to connect any pin")
+                        .font(mono(9.5))
+                        .color(pal.txt_muted)
+                        .wrap(),
+                )
+                .child(
+                    row()
+                        .w_full()
+                        .gap(5.0)
+                        .child(action_btn("btn-dup-rail", "Dup", pal.bg_card_active, pal.txt_primary, |st| {
+                            st.duplicate_selected();
+                        }))
+                        .child(action_btn("btn-del-rail", "Del", pal.badge_fail, Color::WHITE, |st| {
+                            st.delete_selected();
+                        })),
+                );
+            return card.child(inner);
+        }
+    }
+
     if let Some(net_name) = &s.selected_net {
         if let Some(net) = s.netlist.as_ref().and_then(|nl| nl.nets.get(net_name)) {
             let max_show = 16usize;
@@ -1264,6 +1392,16 @@ fn property_card(s: &StudioState) -> El {
                         st.delete_selected();
                     })),
             );
+            if net.is_rail {
+                inner = inner.child(
+                    row()
+                        .w_full()
+                        .gap(5.0)
+                        .child(action_btn("btn-dup-net", "Dup", pal.bg_card_active, pal.txt_primary, |st| {
+                            st.duplicate_selected();
+                        })),
+                );
+            }
             return card.child(inner);
         }
     }
@@ -1323,6 +1461,9 @@ fn property_card(s: &StudioState) -> El {
                         .child(action_btn("btn-apply-part", "Apply", pal.badge_pass, Color::WHITE, |st| {
                             st.apply_selected_part_edits();
                         }))
+                        .child(action_btn("btn-dup-part", "Dup", pal.bg_card_active, pal.txt_primary, |st| {
+                            st.duplicate_selected_part();
+                        }))
                         .child(action_btn("btn-rot-part", "Rot 90°", pal.bg_card_active, pal.txt_primary, |st| {
                             st.rotate_selected_part();
                         }))
@@ -1341,7 +1482,7 @@ fn property_card(s: &StudioState) -> El {
             .gap(4.0)
             .child(text("QUICK TIPS").font(mono_bold(10.0)).color(pal.txt_muted))
             .child(
-                text("Scroll: Zoom · Drag part: Move · Drag bg / Mid-drag: Pan · Right-click: Cancel · [W] Wire ([Space] flip) · [R] Rotate · [L] Label · [P] Power · [A] Place · [Ctrl+Z/S]")
+                text("Scroll: Zoom · Drag part: Move · Drag bg / Mid-drag: Pan · Right-click: Cancel · [W] Wire ([Space] flip) · [R] Rotate · [L] Label · [P] Power · [A] Place · [Ctrl+C/V/D] Copy/Paste/Dup · [Ctrl+L] Refresh Layout · [Ctrl+Z/S]")
                     .font(mono(9.5))
                     .color(pal.txt_muted)
                     .wrap(),
@@ -1384,6 +1525,7 @@ fn edit_builder_panel(s: &StudioState) -> El {
                 .child(type_pill("tp-res", "RES", "res"))
                 .child(type_pill("tp-cap", "CAP", "cap"))
                 .child(type_pill("tp-ind", "IND", "ind"))
+                .child(type_pill("tp-diode", "DIO", "diode"))
                 .child(type_pill("tp-led", "LED", "led"))
                 .child(type_pill("tp-ic", "IC", "ic"))
                 .child(type_pill("tp-conn", "CON", "conn")),
@@ -1669,6 +1811,7 @@ fn sidebar(s: &StudioState) -> El {
                             .cursor(Cursor::Pointer)
                             .on_press(move |st: &mut StudioState| {
                                 st.selected_part = None;
+                                st.selected_standalone_rail = None;
                                 if st.selected_net.as_deref() == Some(name_clone.as_str()) {
                                     st.selected_net = None;
                                 } else {
@@ -2045,6 +2188,58 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                     );
                 }
             }
+            for sr in &s.standalone_rails {
+                let [rx, ry] = s.world_to_screen(sr.pos.x, sr.pos.y);
+                if !in_viewport(rx, ry, canvas_w, canvas_h) {
+                    continue;
+                }
+                let focused = is_net_focused(s, &sr.rail_name);
+                if s.zoom < 0.35 && !focused {
+                    continue;
+                }
+                let is_sel = s.selected_standalone_rail == Some(sr.id);
+                let alpha = if spotlight && !focused { 0.45 } else { 1.0 };
+                let z = s.zoom;
+                let fs = (9.2 * z).clamp(7.0, 14.0);
+                let rtxt = truncate_label(&sr.rail_name, 14);
+                let (rw, rh) = estimate_text_size(&rtxt, fs);
+                let col_txt = if sr.is_ground {
+                    if is_sel { pal.wire_highlight } else { pal.wire_gnd }
+                } else if is_sel {
+                    pal.wire_highlight
+                } else {
+                    pal.wire_pwr
+                };
+                let candidates: [(f32, f32); 4] = if sr.is_ground {
+                    [
+                        (rx - rw * 0.5, ry + 10.0 * z),
+                        (rx + 10.0 * z, ry + 2.0),
+                        (rx - rw - 10.0 * z, ry + 2.0),
+                        (rx - rw * 0.5, ry + 10.0 * z + rh + 2.0),
+                    ]
+                } else {
+                    [
+                        (rx - rw * 0.5, ry - 10.0 * z - rh),
+                        (rx + 10.0 * z, ry - rh * 0.5 - 4.0 * z),
+                        (rx - rw - 10.0 * z, ry - rh * 0.5 - 4.0 * z),
+                        (rx - rw * 0.5, ry - 12.0 * z - rh * 2.0),
+                    ]
+                };
+                if let Some((tx, ty)) = label_placer.try_place(&candidates, rw, rh, true) {
+                    let mut pill = el()
+                        .absolute(tx, ty)
+                        .px(3.0)
+                        .py(1.0)
+                        .radius(3.0)
+                        .fill(with_alpha(pal.bg_app, if spotlight && !focused { 0.35 } else { 0.88 }));
+                    if is_sel {
+                        pill = pill.border(1.0, pal.wire_highlight);
+                    }
+                    overlays.push(
+                        pill.child(text(rtxt).font(mono_bold(fs)).color(with_alpha(col_txt, alpha))),
+                    );
+                }
+            }
             for lbl in &scene.labels {
                 let [lx, ly] = s.world_to_screen(lbl.pos.x, lbl.pos.y);
                 if !in_viewport(lx, ly, canvas_w, canvas_h) {
@@ -2151,6 +2346,27 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
         );
     }
 
+    if s.tool == CanvasTool::Power && s.cursor_in_canvas && s.hovered_pin.is_none() {
+        let (wx, wy) = s.screen_to_world(s.cursor_screen[0], s.cursor_screen[1]);
+        let [cx, cy] = s.world_to_screen(snap_to_grid(wx), snap_to_grid(wy));
+        let is_gnd = s
+            .doc
+            .as_ref()
+            .and_then(|d| d.rails.get(s.active_power_rail.trim()))
+            .map(|r| r.reference)
+            .unwrap_or_else(|| editor::is_ground_rail_name(s.active_power_rail.trim()));
+        let col = if is_gnd { pal.wire_gnd } else { pal.wire_pwr };
+        overlays.push(
+            el().absolute(cx + 12.0, cy - 22.0)
+                .px(6.0)
+                .py(2.0)
+                .radius(4.0)
+                .fill(pal.bg_panel)
+                .border(1.0, col)
+                .child(text(s.active_power_rail.clone()).font(mono_bold(10.0)).color(col)),
+        );
+    }
+
     let part_count = s.netlist.as_ref().map(|n| n.parts.len()).unwrap_or(0);
     let net_count = s.netlist.as_ref().map(|n| n.nets.len()).unwrap_or(0);
     let hud_pill = el()
@@ -2194,7 +2410,11 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
         .focusable(true)
         .cursor(match s.tool {
             CanvasTool::Select => {
-                if s.dragging_part.is_some() || s.hovered_part.is_some() {
+                if s.dragging_part.is_some()
+                    || s.hovered_part.is_some()
+                    || s.dragging_standalone_rail.is_some()
+                    || s.hovered_standalone_rail.is_some()
+                {
                     Cursor::Move
                 } else {
                     Cursor::Default
@@ -2210,6 +2430,7 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                 st.hovered_wire_target = None;
                 st.hovered_part = None;
                 st.hovered_net = None;
+                st.hovered_standalone_rail = None;
             }
         })
         .on_wheel(move |st: &mut StudioState, e, _| {
@@ -2240,9 +2461,10 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                 st.status_msg = "Wire cancelled · Click any Pin, Wire, or Rail to start".to_string();
             } else if st.tool != CanvasTool::Select {
                 st.set_tool(CanvasTool::Select);
-            } else if st.selected_part.is_some() || st.selected_net.is_some() {
+            } else if st.selected_part.is_some() || st.selected_net.is_some() || st.selected_standalone_rail.is_some() {
                 st.selected_part = None;
                 st.selected_net = None;
+                st.selected_standalone_rail = None;
                 st.status_msg = "Cleared selection".to_string();
             }
         })
@@ -2254,14 +2476,20 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
             if st.tool == CanvasTool::Wire {
                 st.hovered_wire_target = st.hit_test_wire_target(p.x, p.y);
                 st.hovered_part = None;
+                st.hovered_standalone_rail = None;
                 st.hovered_net = match &st.hovered_wire_target {
                     Some(WireTarget::Net(n, _)) | Some(WireTarget::Rail(n, _)) => Some(n.clone()),
                     _ => None,
                 };
             } else if matches!(st.tool, CanvasTool::Select | CanvasTool::Move) {
                 st.hovered_wire_target = None;
-                st.hovered_part = st.hit_test_symbol(p.x, p.y);
-                st.hovered_net = if st.hovered_part.is_none() {
+                st.hovered_standalone_rail = st.hit_test_standalone_rail(p.x, p.y);
+                st.hovered_part = if st.hovered_standalone_rail.is_none() {
+                    st.hit_test_symbol(p.x, p.y)
+                } else {
+                    None
+                };
+                st.hovered_net = if st.hovered_standalone_rail.is_none() && st.hovered_part.is_none() {
                     st.hit_test_wire(p.x, p.y)
                 } else {
                     None
@@ -2269,10 +2497,12 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
             } else if st.tool == CanvasTool::Label {
                 st.hovered_wire_target = None;
                 st.hovered_part = None;
+                st.hovered_standalone_rail = None;
                 st.hovered_net = st.hit_test_wire(p.x, p.y);
             } else {
                 st.hovered_wire_target = None;
                 st.hovered_part = None;
+                st.hovered_standalone_rail = None;
                 st.hovered_net = None;
             }
         })
@@ -2318,13 +2548,23 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                     st.pan_active = false;
                     match st.tool {
                         CanvasTool::Select | CanvasTool::Move => {
-                            if let Some(hit) = st.hit_test_symbol(d.x, d.y) {
+                            if let Some(rail_id) = st.hit_test_standalone_rail(d.x, d.y) {
+                                if let Some(sr) = st.standalone_rails.iter().find(|r| r.id == rail_id) {
+                                    st.drag_rail_origin = sr.pos;
+                                }
+                                st.dragging_standalone_rail = Some(rail_id);
+                                st.dragging_part = None;
+                                st.selected_part = None;
+                                st.selected_net = None;
+                                st.selected_standalone_rail = Some(rail_id);
+                            } else if let Some(hit) = st.hit_test_symbol(d.x, d.y) {
                                 let cur = st.overrides.get(&hit).copied().unwrap_or_default();
                                 st.drag_part_origin = (cur.dx, cur.dy);
                                 st.dragging_part = Some(hit.clone());
                                 st.select_part(Some(hit));
                             } else {
                                 st.dragging_part = None;
+                                st.dragging_standalone_rail = None;
                                 st.pan_active = true;
                                 st.pan_start = st.pan;
                             }
@@ -2359,7 +2599,29 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                         };
                         return;
                     }
-                    if let Some(ref part) = st.dragging_part.clone() {
+                    if let Some(rail_id) = st.dragging_standalone_rail {
+                        if d.dx.abs() >= 4.0 || d.dy.abs() >= 4.0 {
+                            let dx_w = snap_to_grid((d.dx / st.zoom.max(0.05)) as f64);
+                            let dy_w = snap_to_grid((d.dy / st.zoom.max(0.05)) as f64);
+                            let new_x = st.drag_rail_origin.x + dx_w;
+                            let new_y = st.drag_rail_origin.y + dy_w;
+                            let changed = st
+                                .standalone_rails
+                                .iter()
+                                .find(|r| r.id == rail_id)
+                                .is_some_and(|r| (r.pos.x - new_x).abs() > 0.1 || (r.pos.y - new_y).abs() > 0.1);
+                            if changed {
+                                if !st.drag_undo_pushed {
+                                    st.push_undo();
+                                    st.drag_undo_pushed = true;
+                                }
+                                if let Some(sr) = st.standalone_rails.iter_mut().find(|r| r.id == rail_id) {
+                                    sr.pos = Point::new(new_x, new_y);
+                                }
+                                st.dirty = true;
+                            }
+                        }
+                    } else if let Some(ref part) = st.dragging_part.clone() {
                         if d.dx.abs() >= 4.0 || d.dy.abs() >= 4.0 {
                             let dx_w = snap_to_grid((d.dx / st.zoom.max(0.05)) as f64);
                             let dy_w = snap_to_grid((d.dy / st.zoom.max(0.05)) as f64);
@@ -2384,6 +2646,26 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                 }
                 Phase::Up => {
                     let is_click = d.dx.abs() < 5.0 && d.dy.abs() < 5.0;
+                    if let Some(rail_id) = st.dragging_standalone_rail.take() {
+                        let rname = st
+                            .standalone_rails
+                            .iter()
+                            .find(|r| r.id == rail_id)
+                            .map(|r| r.rail_name.clone())
+                            .unwrap_or_else(|| "rail".to_string());
+                        if d.cancelled() && st.drag_undo_pushed {
+                            st.undo();
+                            st.status_msg = format!("Cancelled move of standalone rail({rname})");
+                        } else if is_click && !st.drag_undo_pushed {
+                            st.status_msg = format!(
+                                "Selected standalone rail({rname}) · Drag to move · [W] Wire to connect · [Del] Delete"
+                            );
+                        } else {
+                            st.status_msg = format!("Moved standalone rail({rname}) (Ctrl+S saves .mao & regenerates layout)");
+                        }
+                        st.drag_undo_pushed = false;
+                        return;
+                    }
                     if let Some(dragged) = st.dragging_part.take() {
                         if d.cancelled() && st.drag_undo_pushed {
                             st.undo();
@@ -2391,7 +2673,7 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                         } else if is_click && !st.drag_undo_pushed {
                             st.status_msg = format!("Selected {dragged} · Drag to move · [R] Rotate · [Del] Delete");
                         } else {
-                            st.status_msg = format!("Moved {dragged} (Ctrl+S saves layout sidecar)");
+                            st.status_msg = format!("Moved {dragged} (Ctrl+S saves .mao & regenerates layout)");
                         }
                         st.drag_undo_pushed = false;
                         return;
@@ -2449,6 +2731,10 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                         CanvasTool::Power if is_click => {
                             if let Some((pin_ref, _)) = st.hit_test_pin(d.x, d.y) {
                                 st.attach_power_to_pin(pin_ref);
+                            } else {
+                                let (wx, wy) = st.screen_to_world(d.x, d.y);
+                                let rail = st.active_power_rail.clone();
+                                st.place_standalone_rail(&rail, wx, wy);
                             }
                         }
                         CanvasTool::Place if is_click => {
@@ -2456,20 +2742,41 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                             st.place_part_at_world(wx, wy);
                         }
                         CanvasTool::Select | CanvasTool::Move if is_click => {
+                            if let Some(rail_id) = st.hit_test_standalone_rail(d.x, d.y) {
+                                st.selected_part = None;
+                                st.selected_net = None;
+                                st.selected_standalone_rail = Some(rail_id);
+                                if let Some(sr) = st.standalone_rails.iter().find(|r| r.id == rail_id) {
+                                    st.status_msg = format!(
+                                        "Selected standalone rail({}) · [Ctrl+C] Copy · [W] Wire · [Del] Delete",
+                                        sr.rail_name
+                                    );
+                                }
+                                return;
+                            }
                             if let Some(hit_part) = st.hit_test_symbol(d.x, d.y) {
                                 st.select_part(Some(hit_part.clone()));
                                 st.status_msg = format!("Selected {hit_part} · Drag to move · [R] Rotate · [Del] Delete");
                                 return;
                             }
+                            if let Some((rail_name, _)) = st.hit_test_rail_symbol(d.x, d.y) {
+                                st.selected_part = None;
+                                st.selected_standalone_rail = None;
+                                st.selected_net = Some(rail_name.clone());
+                                st.status_msg = format!("Selected rail '{rail_name}' · [Ctrl+C] Copy · [Del] Delete");
+                                return;
+                            }
                             if let Some(hit_net) = st.hit_test_wire(d.x, d.y) {
                                 st.selected_part = None;
+                                st.selected_standalone_rail = None;
                                 st.selected_net = Some(hit_net.clone());
                                 st.status_msg = format!("Selected net '{hit_net}' · [L] Relabel · [Del] Delete");
                                 return;
                             }
-                            if st.selected_part.is_some() || st.selected_net.is_some() {
+                            if st.selected_part.is_some() || st.selected_net.is_some() || st.selected_standalone_rail.is_some() {
                                 st.selected_part = None;
                                 st.selected_net = None;
+                                st.selected_standalone_rail = None;
                             }
                         }
                         _ => {}
@@ -2545,8 +2852,31 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                 st.save_to_disk();
                 return true;
             }
+            if !st.input_focused {
+                if k.is_command('c') {
+                    st.copy_selected();
+                    return true;
+                }
+                if k.is_command('v') {
+                    let target = if st.cursor_in_canvas {
+                        Some(st.screen_to_world(st.cursor_screen[0], st.cursor_screen[1]))
+                    } else {
+                        None
+                    };
+                    st.paste_part(target);
+                    return true;
+                }
+                if k.is_command('d') {
+                    st.duplicate_selected();
+                    return true;
+                }
+                if k.is_command('l') {
+                    st.refresh_layout();
+                    return true;
+                }
+            }
             if matches!(k.key, Key::Escape) {
-                if st.dragging_part.take().is_some() {
+                if st.dragging_part.take().is_some() || st.dragging_standalone_rail.take().is_some() {
                     if st.drag_undo_pushed {
                         st.undo();
                         st.drag_undo_pushed = false;
@@ -2563,6 +2893,7 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                 } else {
                     st.selected_part = None;
                     st.selected_net = None;
+                    st.selected_standalone_rail = None;
                 }
                 return true;
             }

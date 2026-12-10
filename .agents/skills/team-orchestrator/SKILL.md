@@ -64,7 +64,7 @@ For each completed subagent branch:
    git merge --no-ff <agent-branch> -m "merge(<role>): integrate <task> into lead/<feature-slug>"
    ```
 4. Run the full `j2e-eda-verify` skill (`cargo test --workspace`, `cargo clippy --workspace --all-targets`, `j2e check`, deterministic SVG diff, Zero-XY audit).
-5. Append the review, merge record, and curated constructive proposals to `.ai/history/SPRINT_LOG.md`, and log/update any out-of-scope bugs reported by teammates in `.ai/history/BUG_TRACKER.md` (`BUG-NNN` status + history), then commit on `lead/<feature-slug>`.
+5. Append the review, merge record, and curated constructive proposals to `.ai/history/SPRINT_LOG.md`, and update `.ai/history/BUG_TRACKER.md` (add newly reported active `BUG-NNN` entries, and **DELETE any bug entries that were fixed & verified**), then commit on `lead/<feature-slug>`.
 
 ### Phase E — Release & Merge Report to User (STOP Before `main`)
 **NEVER merge into `main` automatically.** Report to the User using this format:

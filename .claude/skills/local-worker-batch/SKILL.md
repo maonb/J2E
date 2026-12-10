@@ -21,13 +21,13 @@ Maximize local GPU throughput (0 cloud tokens) while preserving Rust code qualit
 | Fix isolated single-file compile/lint/test error | `fix_isolated_bug` | `target_file_path="/abs/..."`, `error_log="..."`, `verify_command="cargo test -p <crate>"` |
 | Multi-step local test/mock sprint | `delegate_to_local_agent` | `working_dir="/home/maonb/Work_dir/J2E"`, `task="..."`, `extra_allowed_commands=["cargo test", "cargo clippy", "cargo run"]` |
 
-## 2. Strict Rules for Maximum ROI
-1. **Zero-Copy Only**: NEVER paste large source files into `context_code` or `target_code`. Always pass absolute paths in `context_file_paths` / `target_file_path` / `file_paths`.
+## 2. Strict Rules for Maximum Quality & ROI
+1. **Rich Zero-Copy Context (Mandatory)**: NEVER paste large source files into `context_code` or `target_code`, AND never under-specify the task. Always pass complete `context_file_paths` (target module + related domain types/errors + `specs/mao-v0.1.md` or `.agents/rules/` invariants + an existing example/test in the same crate). State explicit constraints in `specification`/`instructions`: Zero-XY, Stable UID, `IndexMap` determinism, zero `unwrap()` in `src/`, minimal code without bloat, and exact edge cases.
 2. **Always Attach `verify_command`**: Give `claude_worker` a fast crate-scoped verify command (e.g., `cargo test -p j2e-core`) so its local GPU self-healing loop fixes compiler errors automatically before returning.
 3. **Parallel Fan-Out**: Dispatch multiple independent `claude_worker` calls (e.g., tests for `j2e-core` + mocks in `examples/mocks/`) while the cloud architect works on core Rust logic.
-4. **Trust the Architect Audit Card**:
-   - If `Quality Gate: PASSED` + valid AST/diff + `EXIT 0` on `verify_command` → accept immediately without reading back the entire file.
-   - Only read/edit directly if the Audit Card flags a warning or rollback.
+4. **Mandatory Review After Generation**:
+   - Inspect the **Architect Audit Card** (`Quality Gate: PASSED`, AST signatures/diff, `EXIT 0` on `verify_command`).
+   - **Always review the actual code/diff** (`git diff` or reading the generated file) for logic correctness, edge cases, idiomatic Rust, zero bloat, and Zero-XY/scale compliance before committing. Fix or refine any weak parts directly.
 
 ## 3. Claude Code MCP Loading Reminder
 In Claude Code, if `claude_worker` tools are not yet loaded, run:

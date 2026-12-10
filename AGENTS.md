@@ -5,7 +5,7 @@ This file applies to **both Antigravity and Claude Code** and defines the non-ne
 
 ## 1. Non-Negotiable Architecture Invariants
 
-1. **Zero-XY Rule (Immutable)**: `.mao` files MUST NEVER store schematic `(x, y)` coordinates, display rotation angles, or wire segment geometry. Only semantic/electrical connectivity, constraints, and stable UIDs belong in `.mao`.
+1. **Zero-XY Rule (Immutable — No Schematic XY Files Anywhere)**: Neither `.mao` files NOR any schematic-related sidecar/layout files (e.g., `.j2e-layout.json`) may EVER persist schematic `(x, y)` coordinates, display rotation angles, or wire segment geometry. Only semantic/electrical connectivity, constraints, and stable UIDs belong in `.mao`. Just like Mermaid rendered from YAML/JSON, the platform computes 100% of the schematic view deterministically at render time, and `Ctrl+S` / explicit Refresh View regenerates the clean deterministic frame.
 2. **Stable UIDs**: Every component (`parts.<REF>.uid`) and sheet (`sheet_uid`) preserves stable UIDs (e.g., KiCad UUIDs on import) across refdes renames and multi-sheet sync.
 3. **Workspace Crates (5-Crate Separation)**:
    - `crates/j2e-core`: `.mao` parser/AST, wiring DSL, netlist compiler, ERC (`ERC001`–`ERC008`).
@@ -38,7 +38,9 @@ The `claude_worker` MCP server runs locally on **2x RTX PRO 4500 GPUs** via vLLM
   3. **Full-File Mechanical Refactors > 150 lines (`refactor_or_convert_code`)**: Rustdoc comments, serde derives, error enum boilerplate, or symbol table expansions via `target_file_path`.
   4. **Isolated Single-File Bug Fixes (`fix_isolated_bug`)**: Self-contained compiler/test/clippy fixes with `verify_command`.
   5. **Autonomous Local Loops (`delegate_to_local_agent`)**: Multi-step test/fixture creation, mock circuit generation, or batch lint/test loops when running parallel with Cloud Lead work.
-- **Fast Audit**: Trust the **Architect Audit Card** when it reports `Quality Gate: PASSED` + valid AST/diff + `EXIT 0` on `verify_command`. Do not re-read the entire generated file unless flagged.
+- **Rich Context & Mandatory Post-Review**:
+  - **Provide Complete Zero-Copy Context**: Always pass all relevant `context_file_paths` (target module + related types/errors + `specs/mao-v0.1.md` or `.agents/rules/` invariants + an existing example/test in the same crate) and explicit constraints (Zero-XY, `IndexMap`, no `unwrap()`, minimal/no bloat, edge cases) so `claude_worker` produces high-quality, idiomatic Rust code.
+  - **Mandatory Review After Generation**: Never accept `claude_worker` output blindly. Always inspect the **Architect Audit Card** AND review the actual generated code/diff (`git diff` or targeted read) for logic correctness, edge cases, code minimalism (zero bloat), Zero-XY compliance, and scalability before committing or merging. Fix or refine any weak parts directly.
 
 ## 4. Git Branching, History & Human Merge Gate
 
