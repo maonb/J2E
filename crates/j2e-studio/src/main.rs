@@ -368,9 +368,37 @@ fn build_schematic_shape(s: &StudioState, viewport_w: f32, viewport_h: f32) -> S
         for pin in &sym.pins {
             let a = s.world_to_screen(pin.body_pt.x, pin.body_pt.y);
             let b = s.world_to_screen(pin.tip_pt.x, pin.tip_pt.y);
-            shape = shape
-                .line(a, b, (1.8 * s.zoom).max(1.0), LineCap::Round, pin_col)
-                .line(b, b, (4.2 * s.zoom).max(2.5), LineCap::Round, pin_col);
+            shape = shape.line(a, b, (1.8 * s.zoom).max(1.0), LineCap::Round, pin_col);
+            let is_hovered_pin = s
+                .hovered_pin
+                .as_ref()
+                .is_some_and(|(pr, _)| pr.part == sym.refdes && pr.pin == pin.name);
+            if pin.is_no_connect {
+                let r = (4.2 * s.zoom).max(3.0);
+                let nc_col = with_alpha(pal.wire_pwr, alpha);
+                shape = shape
+                    .line([b[0] - r, b[1] - r], [b[0] + r, b[1] + r], (1.9 * s.zoom).max(1.4), LineCap::Round, nc_col)
+                    .line([b[0] - r, b[1] + r], [b[0] + r, b[1] - r], (1.9 * s.zoom).max(1.4), LineCap::Round, nc_col);
+            } else if !pin.connected {
+                let active_mode = matches!(
+                    s.tool,
+                    CanvasTool::Wire | CanvasTool::Label | CanvasTool::Power | CanvasTool::NoConnect
+                );
+                let ring_col = if is_hovered_pin {
+                    pal.wire_highlight
+                } else if active_mode {
+                    with_alpha(pal.wire_sig, 0.90 * alpha)
+                } else {
+                    with_alpha(pal.wire_sig, 0.50 * alpha)
+                };
+                shape = shape.stroke(
+                    ring_points(b[0], b[1], (3.4 * s.zoom).max(2.2)),
+                    if is_hovered_pin { 2.0 } else { 1.3 },
+                    ring_col,
+                );
+            } else {
+                shape = shape.line(b, b, (4.2 * s.zoom).max(2.5), LineCap::Round, pin_col);
+            }
         }
 
         let r = sym.bounds;
@@ -478,7 +506,7 @@ fn build_schematic_shape(s: &StudioState, viewport_w: f32, viewport_h: f32) -> S
     // 6. KiCad Interactive Crosshair & Snap Target Ring (`◎`) for Pin / Rail / Existing Wire
     let snapped_cursor = if matches!(
         s.tool,
-        CanvasTool::Wire | CanvasTool::Label | CanvasTool::Power | CanvasTool::Place
+        CanvasTool::Wire | CanvasTool::Label | CanvasTool::Power | CanvasTool::Place | CanvasTool::NoConnect
     ) && s.cursor_in_canvas
     {
         if s.tool == CanvasTool::Wire {
@@ -703,8 +731,9 @@ fn symbol_text_overlays(
     }
 
     // 1. Refdes label (collision-free against all bodies & other labels)
+    let display_ref = sym.display_refdes();
     let ref_fs = (11.5 * z).clamp(8.0, 20.0);
-    let (rw, rh) = estimate_text_size(&sym.refdes, ref_fs);
+    let (rw, rh) = estimate_text_size(display_ref, ref_fs);
     let ref_candidates: [(f32, f32); 4] = if sym.orientation == Orientation::Vertical {
         [
             (x + w + 6.0 * z, y + h * 0.5 - rh - 1.0),
@@ -737,7 +766,7 @@ fn symbol_text_overlays(
                 .radius(3.0)
                 .fill(with_alpha(pal.bg_app, if spotlight && !focused { 0.35 } else { 0.80 }))
                 .child(
-                    text(sym.refdes.clone())
+                    text(display_ref.to_string())
                         .font(mono_bold(ref_fs))
                         .color(with_alpha(if is_selected { pal.wire_highlight } else { pal.txt_primary }, alpha)),
                 ),
@@ -792,17 +821,54 @@ fn symbol_text_overlays(
                         .child(text(val_txt).font(mono(val_fs)).color(with_alpha(pal.txt_muted, alpha))),
                 );
             }
-        } else if let Some(role) = &sym.role {
-            if matches!(sym.kind, SymbolKind::IcBox | SymbolKind::Connector) && w >= 54.0 {
-                let role_fs = (8.8 * z).clamp(7.0, 13.0);
-                let max_chars = (((w - 10.0 * z) / (role_fs * 0.62)).floor() as usize).clamp(3, 28);
-                let role_txt = truncate_label(role, max_chars);
-                let (rw_r, rh_r) = estimate_text_size(&role_txt, role_fs);
-                if let Some((hx, hy)) = placer.try_place(&[(x + 5.0 * z, y + 1.5 * z)], rw_r, rh_r, false) {
-                    out.push(
-                        el().absolute(hx, hy)
-                            .child(text(role_txt).font(mono(role_fs)).color(with_alpha(pal.wire_sig, alpha))),
-                    );
+        } else if sym.unit_title.is_none() {
+            if let Some(role) = &sym.role {
+                if matches!(sym.kind, SymbolKind::IcBox | SymbolKind::Connector) && w >= 54.0 {
+                    let role_fs = (8.8 * z).clamp(7.0, 13.0);
+                    let max_chars = (((w - 10.0 * z) / (role_fs * 0.62)).floor() as usize).clamp(3, 28);
+                    let role_txt = truncate_label(role, max_chars);
+                    let (rw_r, rh_r) = estimate_text_size(&role_txt, role_fs);
+                    if let Some((hx, hy)) = placer.try_place(&[(x + 5.0 * z, y + 1.5 * z)], rw_r, rh_r, false) {
+                        out.push(
+                            el().absolute(hx, hy)
+                                .child(text(role_txt).font(mono(role_fs)).color(with_alpha(pal.wire_sig, alpha))),
+                        );
+                    }
+                }
+            }
+        }
+        if let Some(title) = &sym.unit_title {
+            if matches!(sym.kind, SymbolKind::IcBox | SymbolKind::Connector) {
+                if !sym.pins.iter().any(|p| p.side == PinSide::Top)
+                    && w >= 54.0
+                    && (z >= 0.38 || is_selected || (spotlight && focused))
+                {
+                    let title_fs = (8.8 * z).clamp(7.0, 13.0);
+                    let max_chars = (((w - 10.0 * z) / (title_fs * 0.62)).floor() as usize).clamp(3, 28);
+                    let title_txt = truncate_label(title, max_chars);
+                    let (tw, th) = estimate_text_size(&title_txt, title_fs);
+                    if let Some((hx, hy)) = placer.try_place(&[(x + 5.0 * z, y + 1.5 * z)], tw, th, false) {
+                        out.push(
+                            el().absolute(hx, hy)
+                                .child(text(title_txt).font(mono(title_fs)).color(with_alpha(pal.wire_sig, alpha))),
+                        );
+                    }
+                } else if sym.pins.iter().any(|p| p.side == PinSide::Top) {
+                    let title_fs = (8.8 * z).clamp(7.0, 13.0);
+                    let title_txt = truncate_label(title, 28);
+                    let (tw, th) = estimate_text_size(&title_txt, title_fs);
+                    let title_candidates: [(f32, f32); 4] = [
+                        (x + 2.0, y - th - 4.0),
+                        (x + 2.0, y + h + 4.0),
+                        (x + (w - tw) * 0.5, y - th - 16.0),
+                        (x + w + 6.0, y),
+                    ];
+                    if let Some((tx, ty)) = placer.try_place(&title_candidates, tw, th, true) {
+                        out.push(
+                            el().absolute(tx, ty)
+                                .child(text(title_txt).font(mono(title_fs)).color(with_alpha(pal.txt_muted, alpha))),
+                        );
+                    }
                 }
             }
         }
@@ -833,6 +899,24 @@ fn symbol_text_overlays(
                     el().absolute(fx, fy)
                         .child(text(pname).font(mono(pin_fs)).color(with_alpha(pal.txt_pin, alpha))),
                 );
+            }
+            if let Some(num) = &pin.number {
+                if num != &pin.name {
+                    let num_fs = (7.5 * z).clamp(6.5, 11.0);
+                    let (nw, nh) = estimate_text_size(num, num_fs);
+                    let (nx, ny) = match pin.side {
+                        PinSide::Left => (px - nw - 1.0 * z, py - nh - 1.0 * z),
+                        PinSide::Right => (px + 1.0 * z, py - nh - 1.0 * z),
+                        PinSide::Top => (px + 3.0 * z, py - nh - 2.0 * z),
+                        PinSide::Bottom => (px + 3.0 * z, py + 2.0 * z),
+                    };
+                    if let Some((bx, by)) = placer.try_place(&[(nx, ny)], nw - 2.0, nh - 1.0, false) {
+                        out.push(
+                            el().absolute(bx, by)
+                                .child(text(num.clone()).font(mono(num_fs)).color(with_alpha(pal.txt_muted, alpha))),
+                        );
+                    }
+                }
             }
         }
     }
@@ -1007,6 +1091,9 @@ fn tool_rail(s: &StudioState) -> El {
         }))
         .child(rail_button("rail-add", "ADD", "A", s.tool == CanvasTool::Place, pal, |st| {
             st.set_tool(CanvasTool::Place);
+        }))
+        .child(rail_button("rail-nc", "NC", "X", s.tool == CanvasTool::NoConnect, pal, |st| {
+            st.set_tool(CanvasTool::NoConnect);
         }))
         .child(rail_divider(pal, "EDIT"))
         .child(rail_button("rail-rot", "ROT", "R", false, pal, |st| {
@@ -1623,6 +1710,318 @@ fn edit_builder_panel(s: &StudioState) -> El {
         .child(wires_card)
 }
 
+fn pinout_inspector(s: &StudioState, part_name: &str, pal: Palette) -> El {
+    struct PinRow {
+        unit: String,
+        number: Option<String>,
+        name: String,
+        net: Option<String>,
+        is_rail: bool,
+        is_nc: bool,
+        tip_pt: Option<Point>,
+        alt_names: Vec<String>,
+    }
+
+    let mut rows: Vec<PinRow> = Vec::new();
+    let mut seen_names: Vec<String> = Vec::new();
+    let resolved = s.resolved_parts.get(part_name);
+
+    let find_net = |pin_name: &str| -> (Option<String>, bool) {
+        if let Some(nl) = &s.netlist {
+            for (net_name, net) in &nl.nets {
+                if net.pins.iter().any(|pr| pr.part == part_name && pr.pin == pin_name) {
+                    return (Some(net_name.clone()), net.is_rail);
+                }
+            }
+        }
+        (None, false)
+    };
+
+    if let Some(scene) = &s.scene {
+        for sym in &scene.symbols {
+            if sym.refdes != part_name {
+                continue;
+            }
+            for pin in &sym.pins {
+                if seen_names.contains(&pin.name) {
+                    continue;
+                }
+                seen_names.push(pin.name.clone());
+                let (net, is_rail) = find_net(&pin.name);
+                let alt_names = resolved
+                    .and_then(|rp| rp.find_pin(&pin.name))
+                    .map(|p| p.alt_names.clone())
+                    .unwrap_or_default();
+                rows.push(PinRow {
+                    unit: sym.display_refdes().to_string(),
+                    number: pin.number.clone(),
+                    name: pin.name.clone(),
+                    net,
+                    is_rail,
+                    is_nc: pin.is_no_connect,
+                    tip_pt: Some(pin.tip_pt),
+                    alt_names,
+                });
+            }
+        }
+    }
+
+    if s.fold_unused_pins {
+        if let Some(rp) = resolved {
+            for rpin in &rp.pins {
+                if seen_names.iter().any(|n| rpin.matches(n)) {
+                    continue;
+                }
+                seen_names.push(rpin.name.clone());
+                let (net, is_rail) = find_net(&rpin.name);
+                let is_nc = s
+                    .doc
+                    .as_ref()
+                    .and_then(|d| d.parts.get(part_name))
+                    .is_some_and(|p| p.no_connect.iter().any(|nc| rpin.matches(nc)));
+                let unit = if rp.unit_count > 1 {
+                    let idx = rpin.unit.saturating_sub(1) as usize;
+                    let suf = if idx < 26 {
+                        ((b'A' + idx as u8) as char).to_string()
+                    } else {
+                        format!("U{}", idx + 1)
+                    };
+                    format!("{part_name}{suf}")
+                } else {
+                    part_name.to_string()
+                };
+                rows.push(PinRow {
+                    unit,
+                    number: Some(rpin.number.clone()),
+                    name: rpin.name.clone(),
+                    net,
+                    is_rail,
+                    is_nc,
+                    tip_pt: None,
+                    alt_names: rpin.alt_names.clone(),
+                });
+            }
+        } else if let Some(part_def) = s.doc.as_ref().and_then(|d| d.parts.get(part_name)) {
+            for p in &part_def.pins {
+                if seen_names.contains(p) {
+                    continue;
+                }
+                seen_names.push(p.clone());
+                let (net, is_rail) = find_net(p);
+                rows.push(PinRow {
+                    unit: part_name.to_string(),
+                    number: None,
+                    name: p.clone(),
+                    net,
+                    is_rail,
+                    is_nc: part_def.no_connect.contains(p),
+                    tip_pt: None,
+                    alt_names: Vec::new(),
+                });
+            }
+        }
+    }
+
+    let total_pins = rows.len();
+    let free_count = rows.iter().filter(|r| r.net.is_none() && !r.is_nc).count();
+    let pq = s.pin_search.text.trim().to_lowercase();
+
+    let filtered: Vec<&PinRow> = rows
+        .iter()
+        .filter(|r| {
+            if pq.is_empty() {
+                return true;
+            }
+            if pq == "free" {
+                return r.net.is_none() && !r.is_nc;
+            }
+            if pq == "nc" || pq == "no_connect" {
+                return r.is_nc;
+            }
+            r.name.to_lowercase().contains(&pq)
+                || r.number.as_deref().unwrap_or("").to_lowercase().contains(&pq)
+                || r.unit.to_lowercase().contains(&pq)
+                || r.net.as_deref().unwrap_or("").to_lowercase().contains(&pq)
+                || r.alt_names.iter().any(|a| a.to_lowercase().contains(&pq))
+        })
+        .collect();
+
+    let mut search_row = row()
+        .w_full()
+        .items_center()
+        .gap(4.0)
+        .child(
+            text_input(&s.pin_search, mono(10.0))
+                .key("pinout-search")
+                .label("Pin / # / net / free / nc")
+                .single_line()
+                .grow(1.0)
+                .h(24.0)
+                .px(7.0)
+                .align_y(Align::Center)
+                .radius(4.0)
+                .fill(pal.bg_input)
+                .border(1.0, if !pq.is_empty() { pal.wire_sig } else { pal.border })
+                .color(pal.txt_primary)
+                .on_focus_change(|st: &mut StudioState, focused, _| {
+                    st.input_focused = focused;
+                })
+                .on_edit(edit_access(|st: &mut StudioState| &mut st.pin_search)),
+        );
+    if !pq.is_empty() {
+        search_row = search_row.child(
+            el().key("pinout-search-clear")
+                .role("button")
+                .w(22.0)
+                .h(24.0)
+                .center()
+                .radius(4.0)
+                .fill(pal.bg_panel)
+                .border(1.0, pal.border)
+                .cursor(Cursor::Pointer)
+                .on_press(|st: &mut StudioState| {
+                    st.pin_search = TextEdit::new("");
+                })
+                .child(text("×").font(mono_bold(10.5)).color(pal.txt_muted)),
+        );
+    }
+
+    let mut list_col = col()
+        .key("pinout-list")
+        .w_full()
+        .gap(3.0)
+        .min_h(0.0)
+        .grow(1.0)
+        .scroll(ScrollSpec::default());
+
+    for (idx, r) in filtered.iter().take(260).enumerate() {
+        let num_txt = r.number.as_deref().unwrap_or("-");
+        let status_txt = if let Some(n) = &r.net {
+            truncate_label(n, 9)
+        } else if r.is_nc {
+            "NC ×".to_string()
+        } else {
+            "Free".to_string()
+        };
+        let status_col = if r.net.is_some() {
+            if r.is_rail { pal.wire_pwr } else { pal.wire_sig }
+        } else if r.is_nc {
+            pal.wire_pwr
+        } else {
+            pal.wire_gnd
+        };
+
+        let part_go = part_name.to_string();
+        let pin_go = r.name.clone();
+        let part_wire = part_name.to_string();
+        let pin_wire = r.name.clone();
+        let tip_wire = r.tip_pt;
+        let part_nc = part_name.to_string();
+        let pin_nc = r.name.clone();
+
+        let mut prow = row()
+            .key(format!("pinout-row-{part_name}-{idx}"))
+            .w_full()
+            .px(6.0)
+            .py(3.5)
+            .items_center()
+            .gap(4.0)
+            .radius(4.0)
+            .fill(pal.bg_panel)
+            .border(1.0, pal.border)
+            .child(text(format!("#{num_txt}")).font(mono(8.5)).color(pal.txt_muted).w(26.0))
+            .child(text(truncate_label(&r.name, 14)).font(mono_bold(9.5)).color(pal.txt_primary).grow(1.0));
+
+        if r.unit != part_name {
+            prow = prow.child(text(r.unit.clone()).font(mono(8.0)).color(pal.txt_muted));
+        }
+
+        prow = prow
+            .child(text(status_txt).font(mono(8.5)).color(status_col))
+            .child(
+                el().key(format!("pin-go-{idx}"))
+                    .role("button")
+                    .px(5.0)
+                    .h(18.0)
+                    .center()
+                    .radius(3.0)
+                    .fill(pal.bg_card)
+                    .border(1.0, pal.border)
+                    .cursor(Cursor::Pointer)
+                    .on_press(move |st: &mut StudioState| {
+                        st.focus_pin(&part_go, &pin_go);
+                    })
+                    .child(text("Go").font(mono_bold(8.0)).color(pal.txt_primary)),
+            )
+            .child(
+                el().key(format!("pin-wire-{idx}"))
+                    .role("button")
+                    .px(5.0)
+                    .h(18.0)
+                    .center()
+                    .radius(3.0)
+                    .fill(pal.bg_card_active)
+                    .border(1.0, pal.wire_sig)
+                    .cursor(Cursor::Pointer)
+                    .on_press(move |st: &mut StudioState| {
+                        st.set_tool(CanvasTool::Wire);
+                        if let Some(pt) = tip_wire {
+                            st.wire_start = Some(WireTarget::Pin(
+                                j2e_core::netlist::PinRef {
+                                    part: part_wire.clone(),
+                                    pin: pin_wire.clone(),
+                                },
+                                pt,
+                            ));
+                            st.wire_waypoints.clear();
+                            st.status_msg = format!("Wiring from {part_wire}.{pin_wire} → click target");
+                        } else {
+                            st.focus_pin(&part_wire, &pin_wire);
+                        }
+                    })
+                    .child(text("W").font(mono_bold(8.0)).color(pal.wire_sig)),
+            )
+            .child(
+                el().key(format!("pin-nc-{idx}"))
+                    .role("button")
+                    .px(5.0)
+                    .h(18.0)
+                    .center()
+                    .radius(3.0)
+                    .fill(if r.is_nc { pal.badge_fail } else { pal.bg_card })
+                    .border(1.0, if r.is_nc { pal.wire_pwr } else { pal.border })
+                    .cursor(Cursor::Pointer)
+                    .on_press(move |st: &mut StudioState| {
+                        st.toggle_pin_no_connect(&part_nc, &pin_nc);
+                    })
+                    .child(text("×").font(mono_bold(9.0)).color(if r.is_nc { Color::WHITE } else { pal.txt_muted })),
+            );
+        list_col = list_col.child(prow);
+    }
+
+    if filtered.is_empty() {
+        list_col = list_col.child(text("No matching pins").font(mono(9.5)).color(pal.txt_muted));
+    }
+
+    col()
+        .key("pinout-inspector")
+        .w_full()
+        .min_h(0.0)
+        .grow(1.0)
+        .padding(8.0)
+        .gap(5.0)
+        .radius(7.0)
+        .fill(pal.bg_card)
+        .border(1.0, pal.border)
+        .child(
+            text(format!("PINOUT: {part_name} ({total_pins}p · {free_count} free)"))
+                .font(mono_bold(10.0))
+                .color(pal.wire_sig),
+        )
+        .child(search_row)
+        .child(list_col)
+}
+
 fn sidebar(s: &StudioState) -> El {
     const MAX_RENDERED: usize = 200;
     let pal = palette(s);
@@ -1756,8 +2155,12 @@ fn sidebar(s: &StudioState) -> El {
         .w_full()
         .gap(5.0)
         .min_h(0.0)
-        .grow(1.0)
         .scroll(ScrollSpec::default());
+    if s.active_tab == SidebarTab::Parts && s.selected_part.is_some() {
+        items_col = items_col.h(130.0);
+    } else {
+        items_col = items_col.grow(1.0);
+    }
 
     match s.active_tab {
         SidebarTab::Nets => {
@@ -1974,6 +2377,11 @@ fn sidebar(s: &StudioState) -> El {
         panel = panel.child(fb);
     }
     panel = panel.child(items_col);
+    if s.active_tab == SidebarTab::Parts {
+        if let Some(sel_part) = &s.selected_part {
+            panel = panel.child(pinout_inspector(s, sel_part, pal));
+        }
+    }
     panel.child(property_card(s))
 }
 
@@ -2100,6 +2508,24 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
         .child(file_pills)
         .child(toolbar_button("btn-undo", "Undo", pal, |st| st.undo()))
         .child(toolbar_button("btn-redo", "Redo", pal, |st| st.redo()))
+        .child(
+            el().key("btn-fold-unused")
+                .role("button")
+                .px(9.0)
+                .h(28.0)
+                .center()
+                .radius(6.0)
+                .fill(if s.fold_unused_pins { pal.bg_card_active } else { pal.bg_card })
+                .border(1.0, if s.fold_unused_pins { pal.wire_hs } else { pal.border })
+                .hover(pal.bg_card_active)
+                .cursor(Cursor::Pointer)
+                .on_press(|st: &mut StudioState| st.toggle_fold_unused_pins())
+                .child(
+                    text(if s.fold_unused_pins { "Fold Unused: ON" } else { "Fold Unused" })
+                        .font(mono(10.5))
+                        .color(if s.fold_unused_pins { pal.wire_hs } else { pal.txt_muted }),
+                ),
+        )
         .child(save_btn)
         .child(
             el().px(9.0)
@@ -2315,7 +2741,7 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                     .child(text(badge_txt).font(mono_bold(10.0)).color(badge_col)),
             );
         }
-    } else if matches!(s.tool, CanvasTool::Label | CanvasTool::Power) && s.cursor_in_canvas {
+    } else if matches!(s.tool, CanvasTool::Label | CanvasTool::Power | CanvasTool::NoConnect) && s.cursor_in_canvas {
         if let Some((pin_ref, pt)) = &s.hovered_pin {
             let [px, py] = s.world_to_screen(pt.x, pt.y);
             overlays.push(
@@ -2325,7 +2751,7 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                     .radius(4.0)
                     .fill(pal.bg_panel)
                     .border(1.0, pal.wire_highlight)
-                    .child(text(pin_ref.to_string()).font(mono_bold(10.0)).color(pal.wire_highlight)),
+                    .child(text(if s.tool == CanvasTool::NoConnect { format!("{pin_ref} [NC ×]") } else { pin_ref.to_string() }).font(mono_bold(10.0)).color(pal.wire_highlight)),
             );
         }
     }
@@ -2421,7 +2847,7 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                 }
             }
             CanvasTool::Move => Cursor::Move,
-            CanvasTool::Wire | CanvasTool::Label | CanvasTool::Power | CanvasTool::Place => Cursor::Crosshair,
+            CanvasTool::Wire | CanvasTool::Label | CanvasTool::Power | CanvasTool::Place | CanvasTool::NoConnect => Cursor::Crosshair,
         })
         .on_hover_change(|st: &mut StudioState, inside, _| {
             st.cursor_in_canvas = inside;
@@ -2557,11 +2983,12 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                                 st.selected_part = None;
                                 st.selected_net = None;
                                 st.selected_standalone_rail = Some(rail_id);
-                            } else if let Some(hit) = st.hit_test_symbol(d.x, d.y) {
-                                let cur = st.overrides.get(&hit).copied().unwrap_or_default();
+                            } else if let Some((refdes, unit_key)) = st.hit_test_symbol_unit(d.x, d.y) {
+                                let cur = st.overrides.get(&unit_key).copied().unwrap_or_default();
                                 st.drag_part_origin = (cur.dx, cur.dy);
-                                st.dragging_part = Some(hit.clone());
-                                st.select_part(Some(hit));
+                                st.dragging_part = Some(refdes.clone());
+                                st.dragging_unit = Some(unit_key.clone());
+                                st.select_part_unit(Some(refdes), Some(unit_key));
                             } else {
                                 st.dragging_part = None;
                                 st.dragging_standalone_rail = None;
@@ -2621,19 +3048,19 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                                 st.dirty = true;
                             }
                         }
-                    } else if let Some(ref part) = st.dragging_part.clone() {
+                    } else if let Some(drag_key) = st.dragging_unit.clone().or_else(|| st.dragging_part.clone()) {
                         if d.dx.abs() >= 4.0 || d.dy.abs() >= 4.0 {
                             let dx_w = snap_to_grid((d.dx / st.zoom.max(0.05)) as f64);
                             let dy_w = snap_to_grid((d.dy / st.zoom.max(0.05)) as f64);
                             let new_dx = st.drag_part_origin.0 + dx_w;
                             let new_dy = st.drag_part_origin.1 + dy_w;
-                            let cur = st.overrides.get(part).copied().unwrap_or_default();
+                            let cur = st.overrides.get(&drag_key).copied().unwrap_or_default();
                             if (cur.dx - new_dx).abs() > 0.1 || (cur.dy - new_dy).abs() > 0.1 {
                                 if !st.drag_undo_pushed {
                                     st.push_undo();
                                     st.drag_undo_pushed = true;
                                 }
-                                let entry = st.overrides.entry(part.clone()).or_default();
+                                let entry = st.overrides.entry(drag_key).or_default();
                                 entry.dx = new_dx;
                                 entry.dy = new_dy;
                                 st.dirty = true;
@@ -2666,6 +3093,7 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                         st.drag_undo_pushed = false;
                         return;
                     }
+                    st.dragging_unit.take();
                     if let Some(dragged) = st.dragging_part.take() {
                         if d.cancelled() && st.drag_undo_pushed {
                             st.undo();
@@ -2741,6 +3169,11 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                             let (wx, wy) = st.screen_to_world(d.x, d.y);
                             st.place_part_at_world(wx, wy);
                         }
+                        CanvasTool::NoConnect if is_click => {
+                            if let Some((pin_ref, _)) = st.hit_test_pin(d.x, d.y) {
+                                st.toggle_pin_no_connect(&pin_ref.part, &pin_ref.pin);
+                            }
+                        }
                         CanvasTool::Select | CanvasTool::Move if is_click => {
                             if let Some(rail_id) = st.hit_test_standalone_rail(d.x, d.y) {
                                 st.selected_part = None;
@@ -2754,9 +3187,9 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                                 }
                                 return;
                             }
-                            if let Some(hit_part) = st.hit_test_symbol(d.x, d.y) {
-                                st.select_part(Some(hit_part.clone()));
-                                st.status_msg = format!("Selected {hit_part} · Drag to move · [R] Rotate · [Del] Delete");
+                            if let Some((hit_part, unit_key)) = st.hit_test_symbol_unit(d.x, d.y) {
+                                st.select_part_unit(Some(hit_part.clone()), Some(unit_key.clone()));
+                                st.status_msg = format!("Selected {unit_key} ({hit_part}) · Drag to move · [R] Rotate · [Del] Delete");
                                 return;
                             }
                             if let Some((rail_name, _)) = st.hit_test_rail_symbol(d.x, d.y) {
@@ -2876,7 +3309,7 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                 }
             }
             if matches!(k.key, Key::Escape) {
-                if st.dragging_part.take().is_some() || st.dragging_standalone_rail.take().is_some() {
+                if st.dragging_part.take().is_some() || st.dragging_unit.take().is_some() || st.dragging_standalone_rail.take().is_some() {
                     if st.drag_undo_pushed {
                         st.undo();
                         st.drag_undo_pushed = false;
@@ -2892,6 +3325,7 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                     st.set_tool(CanvasTool::Select);
                 } else {
                     st.selected_part = None;
+                    st.selected_unit = None;
                     st.selected_net = None;
                     st.selected_standalone_rail = None;
                 }
@@ -2935,6 +3369,10 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                     }
                     "a" | "A" => {
                         st.set_tool(CanvasTool::Place);
+                        true
+                    }
+                    "x" | "X" => {
+                        st.set_tool(CanvasTool::NoConnect);
                         true
                     }
                     "f" | "F" => {

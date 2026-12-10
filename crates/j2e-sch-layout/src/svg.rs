@@ -39,6 +39,10 @@ pub fn render_svg(scene: &SchematicScene) -> String {
       .txt-rail {{ fill: #fda4af; font-family: monospace; font-size: 10px; font-weight: bold; }}
       .txt-gnd {{ fill: #86efac; font-family: monospace; font-size: 10px; font-weight: bold; }}
       .txt-title {{ fill: #e2e8f0; font-family: monospace; font-size: 14px; font-weight: bold; }}
+      .txt-pin-num {{ fill: #64748b; font-family: monospace; font-size: 8px; }}
+      .txt-unit {{ fill: #38bdf8; font-family: monospace; font-size: 9px; font-weight: bold; }}
+      .pin-free {{ fill: #0b1120; stroke: #64748b; stroke-width: 1.3; }}
+      .pin-nc {{ stroke: #f87171; stroke-width: 1.8; stroke-linecap: round; }}
     </style>
   </defs>"##
     );
@@ -181,7 +185,13 @@ fn render_symbol(svg: &mut String, sym: &PlacedSymbol) {
     let cx = r.x + r.width / 2.0;
     let cy = r.y + r.height / 2.0;
 
-    let _ = writeln!(svg, r##"  <g data-part="{}">"##, esc(&sym.refdes));
+    let unit_attr = if let Some(unit_id) = &sym.unit_id {
+        format!(" data-unit=\"{}\"", esc(unit_id))
+    } else {
+        String::new()
+    };
+
+    let _ = writeln!(svg, r##"  <g data-part="{}"{}>"##, esc(&sym.refdes), unit_attr);
 
     // Draw pin stubs
     for pin in &sym.pins {
@@ -190,6 +200,43 @@ fn render_symbol(svg: &mut String, sym: &PlacedSymbol) {
             r##"    <line class="pin-line" x1="{:.1}" y1="{:.1}" x2="{:.1}" y2="{:.1}"/>"##,
             pin.body_pt.x, pin.body_pt.y, pin.tip_pt.x, pin.tip_pt.y
         );
+
+        if pin.is_no_connect {
+            let x = pin.tip_pt.x;
+            let y = pin.tip_pt.y;
+            let _ = writeln!(
+                svg,
+                r##"    <line class="pin-nc" x1="{:.1}" y1="{:.1}" x2="{:.1}" y2="{:.1}"/>
+    <line class="pin-nc" x1="{:.1}" y1="{:.1}" x2="{:.1}" y2="{:.1}"/>"##,
+                x - 3.5, y - 3.5, x + 3.5, y + 3.5,
+                x - 3.5, y + 3.5, x + 3.5, y - 3.5
+            );
+        } else if !pin.connected {
+            let _ = writeln!(
+                svg,
+                r##"    <circle class="pin-free" cx="{:.1}" cy="{:.1}" r="2.6"/>"##,
+                pin.tip_pt.x, pin.tip_pt.y
+            );
+        }
+
+        // Render physical pin number badge
+        if let Some(num) = &pin.number {
+            if num != &pin.name {
+                let (bx, by, anchor) = match pin.side {
+                    PinSide::Left => (pin.body_pt.x - 4.0, pin.body_pt.y - 3.0, "end"),
+                    PinSide::Right => (pin.body_pt.x + 4.0, pin.body_pt.y - 3.0, "start"),
+                    PinSide::Top => (pin.body_pt.x + 4.0, pin.body_pt.y - 4.0, "start"),
+                    PinSide::Bottom => (pin.body_pt.x + 4.0, pin.body_pt.y + 10.0, "start"),
+                };
+                let _ = writeln!(
+                    svg,
+                    r##"    <text x="{:.1}" y="{:.1}" text-anchor="{anchor}" class="txt-pin-num">{}</text>"##,
+                    bx,
+                    by,
+                    esc(num)
+                );
+            }
+        }
     }
 
     // Draw body archetype
@@ -331,6 +378,24 @@ fn render_symbol(svg: &mut String, sym: &PlacedSymbol) {
                 r##"    <rect class="sym-body" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="4"/>"##,
                 r.x, r.y, r.width, r.height
             );
+
+            // Draw header strip if unit_title exists and no Top pins
+            if let Some(title) = &sym.unit_title {
+                if !sym.pins.iter().any(|p| p.side == PinSide::Top) {
+                    let _ = writeln!(
+                        svg,
+                        r##"    <rect x="{:.1}" y="{:.1}" width="{:.1}" height="17.0" fill="#1e293b" rx="2"/>
+    <text x="{:.1}" y="{:.1}" text-anchor="middle" class="txt-unit">{}</text>"##,
+                        r.x,
+                        r.y,
+                        r.width,
+                        cx,
+                        r.y + 12.0,
+                        esc(title)
+                    );
+                }
+            }
+
             // Draw pin labels inside IC/Connector box
             for pin in &sym.pins {
                 let (tx, ty, anchor) = match pin.side {
@@ -359,12 +424,27 @@ fn render_symbol(svg: &mut String, sym: &PlacedSymbol) {
         (cx, r.y - 8.0, r.bottom() + 13.0, "middle")
     };
 
+    let display_refdes = sym.display_refdes();
+    let has_top_pins = sym.pins.iter().any(|p| p.side == PinSide::Top);
+
+    if let Some(title) = &sym.unit_title {
+        if has_top_pins {
+            let _ = writeln!(
+                svg,
+                r##"    <text x="{:.1}" y="{:.1}" text-anchor="{anchor}" class="txt-unit">{}</text>"##,
+                label_x,
+                ref_y - 14.0,
+                esc(title)
+            );
+        }
+    }
+
     let _ = writeln!(
         svg,
         r##"    <text x="{:.1}" y="{:.1}" text-anchor="{anchor}" class="txt-ref">{}</text>"##,
         label_x,
         ref_y,
-        esc(&sym.refdes)
+        esc(display_refdes)
     );
     if let Some(val) = &sym.value {
         let _ = writeln!(

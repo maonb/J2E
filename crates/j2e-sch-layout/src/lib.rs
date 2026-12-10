@@ -13,6 +13,25 @@ pub use svg::render_svg;
 
 use scene::{Orientation, PinSide, PlacedSymbol, Point, Rect};
 
+#[derive(Debug, Clone)]
+pub struct LayoutOptions {
+    /// Default `false`: NEVER hide unconnected pins in interactive Studio or default KiCad mode!
+    pub fold_unconnected_pins: bool,
+    /// Default `true`: Split multi-unit parts (`unit_count > 1` or > 28 pins) into U1A, U1B...
+    pub split_multi_unit: bool,
+    pub resolved_parts: HashMap<String, j2e_parts::ResolvedPart>,
+}
+
+impl Default for LayoutOptions {
+    fn default() -> Self {
+        Self {
+            fold_unconnected_pins: false,
+            split_multi_unit: true,
+            resolved_parts: HashMap::new(),
+        }
+    }
+}
+
 fn rotate_pt_cw_90(p: Point, center: Point) -> Point {
     // In Y-down coordinates, 90° clockwise around `center` is (cx - (y - cy), cy + (x - cx)).
     Point::new(center.x - (p.y - center.y), center.y + (p.x - center.x))
@@ -65,7 +84,7 @@ fn apply_override(sym: &mut PlacedSymbol, ov: PartPlacementOverride) {
 
 /// Automatically lay out a compiled `Netlist` into a complete `SchematicScene`.
 pub fn layout_schematic(netlist: &Netlist) -> SchematicScene {
-    layout_schematic_with_overrides(netlist, &HashMap::new())
+    layout_schematic_with_options(netlist, &HashMap::new(), &LayoutOptions::default())
 }
 
 /// Lay out a compiled `Netlist` while honoring interactive user Move & Rotate overrides,
@@ -73,6 +92,15 @@ pub fn layout_schematic(netlist: &Netlist) -> SchematicScene {
 pub fn layout_schematic_with_overrides(
     netlist: &Netlist,
     overrides: &HashMap<String, PartPlacementOverride>,
+) -> SchematicScene {
+    layout_schematic_with_options(netlist, overrides, &LayoutOptions::default())
+}
+
+/// Lay out a compiled `Netlist` with full control over layout options and overrides.
+pub fn layout_schematic_with_options(
+    netlist: &Netlist,
+    overrides: &HashMap<String, PartPlacementOverride>,
+    options: &LayoutOptions,
 ) -> SchematicScene {
     let mut pin_rail_map: HashMap<PinRef, (String, bool)> = HashMap::new();
     for (net_name, net) in &netlist.nets {
@@ -88,11 +116,14 @@ pub fn layout_schematic_with_overrides(
         }
     }
 
-    let mut symbols = placer::place_symbols(netlist, &pin_rail_map);
+    let mut symbols = placer::place_symbols_with_options(netlist, &pin_rail_map, options);
     if !overrides.is_empty() {
         for sym in &mut symbols {
-            if let Some(&ov) = overrides.get(&sym.refdes) {
-                apply_override(sym, ov);
+            if let Some(ov) = overrides
+                .get(sym.override_key())
+                .or_else(|| overrides.get(&sym.refdes))
+            {
+                apply_override(sym, *ov);
             }
         }
     }

@@ -1151,6 +1151,7 @@ version = "0.1.0"
 dependencies = [
  "indexmap",
  "j2e-core",
+ "j2e-parts",
  "serde",
 ]
 
@@ -1161,6 +1162,7 @@ dependencies = [
  "indexmap",
  "j2e-core",
  "j2e-kicad",
+ "j2e-parts",
  "j2e-sch-layout",
  "rune",
 ]
