@@ -180,9 +180,30 @@ pub fn run_erc_with_catalog(
         }
     }
 
-    // ERC010: Unpowered PowerIn pin (neither connected nor in `no_connect`).
+    // ERC003 (no_connect) & ERC010 (Unpowered PowerIn pin).
     for (part_name, part_def) in &netlist.parts {
-        if let Some(lib_pins) = catalog.get(part_name) {
+        let lib_pins = catalog.get(part_name);
+        for nc in &part_def.no_connect {
+            let valid = if !part_def.pins.is_empty() {
+                part_def.pins.contains(nc)
+            } else if let Some(lp) = lib_pins {
+                lp.is_empty() || lp.iter().any(|p| p.matches(nc))
+            } else {
+                true
+            };
+            if !valid {
+                diagnostics.push(ErcDiagnostic {
+                    code: "ERC003".to_string(),
+                    severity: Severity::Error,
+                    message: format!(
+                        "Pin '{nc}' in `no_connect` does not exist on component '{part_name}'"
+                    ),
+                    target: Some(format!("{part_name}.{nc}")),
+                });
+            }
+        }
+
+        if let Some(lib_pins) = lib_pins {
             let connected = connected_pins_by_part
                 .get(part_name)
                 .map(Vec::as_slice)

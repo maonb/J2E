@@ -8,8 +8,14 @@ use std::path::{Path, PathBuf};
 use j2e_core::ast::MaoDocument;
 use j2e_core::netlist::Netlist;
 
-pub use export::export_kicad_sch_str;
-pub use import::{import_kicad_sch_str, serialize_mao};
+pub use export::{
+    export_kicad_sch_str, export_kicad_sch_str_with_options, sync_kicad_companion_project,
+    CompanionSyncResult, KiCadExportOptions,
+};
+pub use import::{
+    import_kicad_sch_str, import_kicad_sch_sync, serialize_mao,
+    serialize_mao_preserving_comments,
+};
 pub use sexpr::{parse_sexpr, KicadError, SExpr};
 
 fn extract_child_sheetfiles(input: &str) -> Vec<String> {

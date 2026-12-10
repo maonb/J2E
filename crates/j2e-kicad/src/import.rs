@@ -1,7 +1,7 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use indexmap::{IndexMap, IndexSet};
-use j2e_core::ast::{MaoDocument, PartDef, RailDef};
+use j2e_core::ast::{ConstraintDef, MaoDocument, PartDef, RailDef, WireOp};
 
 use crate::sexpr::{parse_sexpr, KicadError, SExpr};
 
@@ -140,15 +140,15 @@ fn extract_property(node: &SExpr, prop_name: &str) -> Option<String> {
     None
 }
 
-fn parse_subsymbol_unit(sym_name: &str) -> u32 {
-    // KiCad sub-symbol names look like `Name_U_V` where U is unit index (0 = shared across all units).
+fn parse_subsymbol_unit_and_style(sym_name: &str) -> (u32, u32) {
+    // KiCad sub-symbol names look like `Name_U_V` where U is unit index and V is De Morgan style.
     let parts: Vec<&str> = sym_name.rsplitn(3, '_').collect();
     if parts.len() == 3 {
-        if let Ok(u) = parts[1].parse::<u32>() {
-            return u;
-        }
+        let style = parts[0].parse::<u32>().unwrap_or(1);
+        let unit = parts[1].parse::<u32>().unwrap_or(0);
+        return (unit, style);
     }
-    0
+    (0, 1)
 }
 
 fn collect_lib_pins(sym_node: &SExpr, current_unit: u32, out: &mut Vec<LibPin>) {
@@ -178,11 +178,14 @@ fn collect_lib_pins(sym_node: &SExpr, current_unit: u32, out: &mut Vec<LibPin>) 
                 }
             }
             Some("symbol") => {
-                let sub_unit = child
+                let (sub_unit, style) = child
                     .as_list()
                     .and_then(|l| l.get(1)?.as_str())
-                    .map(parse_subsymbol_unit)
-                    .unwrap_or(current_unit);
+                    .map(parse_subsymbol_unit_and_style)
+                    .unwrap_or((current_unit, 1));
+                if style > 1 {
+                    continue;
+                }
                 collect_lib_pins(child, sub_unit, out);
             }
             _ => {}
@@ -339,9 +342,15 @@ pub fn import_kicad_sch_str(input: &str, project_name: Option<&str>) -> Result<M
         }
     }
 
-    // 2. Prepare point union-find for spatial connectivity.
+    // 2. Prepare point union-find and collect explicit `(no_connect ...)` markers.
     let mut table = PointTable::new();
     let mut pt_tags: HashMap<usize, Vec<PointTag>> = HashMap::new();
+    let mut no_connect_pts: HashSet<GridPt> = HashSet::new();
+    for nc in root.children_by_tag("no_connect") {
+        if let Some((nx, ny, _)) = extract_at(nc) {
+            no_connect_pts.insert(GridPt::from_mm(nx, ny));
+        }
+    }
 
     let mut rails: IndexMap<String, RailDef> = IndexMap::new();
     let mut parts: IndexMap<String, PartDef> = IndexMap::new();
@@ -413,6 +422,7 @@ pub fn import_kicad_sch_str(input: &str, project_name: Option<&str>) -> Result<M
         }
 
         let mut pin_labels = Vec::new();
+        let mut nc_labels = Vec::new();
         if let Some(ld) = lib_def {
             let mut name_counts: HashMap<String, usize> = HashMap::new();
             for p in &ld.pins {
@@ -425,6 +435,9 @@ pub fn import_kicad_sch_str(input: &str, project_name: Option<&str>) -> Result<M
                 let label = resolve_pin_label(pin, &name_counts);
                 pin_labels.push(label.clone());
                 let pt = transform_pin(sx, sy, rot, mirror_x, mirror_y, pin.local_x, pin.local_y);
+                if no_connect_pts.contains(&pt) && !nc_labels.contains(&label) {
+                    nc_labels.push(label.clone());
+                }
                 let id = table.intern(pt);
                 pt_tags.entry(id).or_default().push(PointTag::Pin {
                     part: refdes.clone(),
@@ -450,6 +463,11 @@ pub fn import_kicad_sch_str(input: &str, project_name: Option<&str>) -> Result<M
                         existing.pins.push(pl.clone());
                     }
                 }
+                for nc in &nc_labels {
+                    if !existing.no_connect.contains(nc) {
+                        existing.no_connect.push(nc.clone());
+                    }
+                }
             })
             .or_insert_with(|| PartDef {
                 uid: sym_uuid,
@@ -463,7 +481,7 @@ pub fn import_kicad_sch_str(input: &str, project_name: Option<&str>) -> Result<M
                 },
                 role: None,
                 pins: pin_labels,
-                no_connect: Vec::new(),
+                no_connect: nc_labels,
                 attrs: IndexMap::new(),
             });
     }
@@ -647,4 +665,217 @@ pub fn import_kicad_sch_str(input: &str, project_name: Option<&str>) -> Result<M
 /// Serialize a `MaoDocument` into clean YAML + Mermaid-like wiring text.
 pub fn serialize_mao(doc: &MaoDocument) -> Result<String, KicadError> {
     Ok(serde_yaml::to_string(doc)?)
+}
+
+/// Serialize a `MaoDocument` while preserving leading `#` comments and top-level section
+/// `#` comments (`rails:`, `parts:`, `nets:`, `constraints:`) from `existing_text`.
+pub fn serialize_mao_preserving_comments(
+    doc: &MaoDocument,
+    existing_text: Option<&str>,
+) -> Result<String, KicadError> {
+    let serialized = serialize_mao(doc)?;
+    let Some(orig) = existing_text else {
+        return Ok(serialized);
+    };
+
+    let mut header_comments: Vec<String> = Vec::new();
+    let mut section_comments: HashMap<&'static str, Vec<String>> = HashMap::new();
+    let mut pending: Vec<String> = Vec::new();
+    let mut seen_non_comment = false;
+
+    for line in orig.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('#') {
+            pending.push(line.to_string());
+        } else if trimmed.is_empty() {
+            if !seen_non_comment && !pending.is_empty() {
+                pending.push(String::new());
+            } else {
+                pending.clear();
+            }
+        } else {
+            if !seen_non_comment {
+                header_comments = std::mem::take(&mut pending);
+                seen_non_comment = true;
+            }
+            for sec in ["rails:", "parts:", "nets:", "constraints:"] {
+                if trimmed == sec || trimmed.starts_with(&format!("{sec} ")) {
+                    if !pending.is_empty() {
+                        section_comments.insert(sec, std::mem::take(&mut pending));
+                    }
+                    break;
+                }
+            }
+            pending.clear();
+        }
+    }
+
+    let mut out = String::new();
+    for c in header_comments {
+        out.push_str(&c);
+        out.push('\n');
+    }
+    for line in serialized.lines() {
+        let trimmed = line.trim();
+        for sec in ["rails:", "parts:", "nets:", "constraints:"] {
+            if (trimmed == sec || trimmed.starts_with(&format!("{sec} ")))
+                && section_comments.contains_key(sec)
+            {
+                if let Some(comments) = section_comments.get(sec) {
+                    for c in comments {
+                        out.push_str(c);
+                        out.push('\n');
+                    }
+                }
+                break;
+            }
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+
+    Ok(out)
+}
+
+/// Merge edits from a `.kicad_sch` file back into an existing `MaoDocument`, matching components
+/// by `uid` (fallback `refdes`) to preserve `role`, `constraints`, `lib`, `attrs`, and net attrs.
+pub fn import_kicad_sch_sync(
+    existing: &MaoDocument,
+    kicad_sch_content: &str,
+) -> Result<MaoDocument, KicadError> {
+    let mut imported = import_kicad_sch_str(kicad_sch_content, Some(&existing.project))?;
+
+    let mut old_by_uid: HashMap<&str, (&String, &PartDef)> = HashMap::new();
+    for (refdes, part) in &existing.parts {
+        if let Some(uid) = part.uid.as_deref() {
+            old_by_uid.insert(uid, (refdes, part));
+        }
+    }
+
+    let mut renamed_refdes: HashMap<String, String> = HashMap::new();
+    for (imp_refdes, imp_part) in imported.parts.iter_mut() {
+        let matched = imp_part
+            .uid
+            .as_deref()
+            .and_then(|u| old_by_uid.get(u).copied())
+            .or_else(|| existing.parts.get(imp_refdes).map(|p| (imp_refdes, p)));
+
+        let Some((old_refdes, old_part)) = matched else {
+            continue;
+        };
+        if old_refdes != imp_refdes {
+            renamed_refdes.insert(old_refdes.clone(), imp_refdes.clone());
+        }
+
+        if imp_part.uid.is_none() {
+            imp_part.uid = old_part.uid.clone();
+        }
+        imp_part.role = old_part.role.clone();
+        imp_part.attrs = old_part.attrs.clone();
+        if old_part.part_type.is_some() {
+            imp_part.part_type = old_part.part_type.clone();
+        }
+
+        let exported_synthetic = imp_part
+            .lib
+            .as_deref()
+            .is_some_and(|l| l.starts_with("kicad:J2E:") || l.starts_with("kicad:j2e_project:"));
+        if old_part
+            .lib
+            .as_deref()
+            .is_some_and(|l| l.starts_with("local:") || l.starts_with("lcsc:") || l.starts_with("mpn:"))
+            || (old_part.lib.is_none() && exported_synthetic)
+            || (old_part.lib.is_none() && old_part.part_type.is_some())
+        {
+            imp_part.lib = old_part.lib.clone();
+        }
+
+        // Preserve concise package shorthand (e.g. "0402") unless footprint changed meaningfully.
+        if let Some(old_pkg) = &old_part.pkg {
+            let matches_old = imp_part
+                .pkg
+                .as_deref()
+                .is_none_or(|p| p == old_pkg || p.contains(old_pkg));
+            if matches_old {
+                imp_part.pkg = Some(old_pkg.clone());
+            }
+        }
+
+        // Keep thin `.mao` parts without redundant pin lists if the original relied on `lib:` or Smart Defaults.
+        if old_part.pins.is_empty() && (imp_part.lib.is_some() || old_part.part_type.is_some()) {
+            imp_part.pins.clear();
+        }
+    }
+
+    // Preserve rail metadata.
+    for (rname, rdef) in imported.rails.iter_mut() {
+        if let Some(old_rail) = existing.rails.get(rname) {
+            *rdef = old_rail.clone();
+        }
+    }
+
+    // Extract named net attributes from existing wiring statements and re-attach them.
+    let mut saved_net_attrs: HashMap<String, IndexMap<String, String>> = HashMap::new();
+    for (idx, raw) in existing.nets.iter().enumerate() {
+        if let Ok(stmt) = j2e_core::wiring::parse_wire_statement(idx, raw) {
+            for hop in stmt.hops {
+                if let WireOp::Single {
+                    name: Some(net_name),
+                    attrs,
+                } = hop.op
+                {
+                    if !attrs.is_empty() {
+                        saved_net_attrs.entry(net_name).or_insert(attrs);
+                    }
+                }
+            }
+        }
+    }
+    if !saved_net_attrs.is_empty() {
+        for net_line in imported.nets.iter_mut() {
+            for (net_name, attrs) in &saved_net_attrs {
+                let plain = format!("--[{net_name}]-->");
+                if net_line.contains(&plain) {
+                    let pairs: Vec<String> =
+                        attrs.iter().map(|(k, v)| format!("{k}:{v}")).collect();
+                    let with_attrs = format!("--[{net_name}, {}]-->", pairs.join(", "));
+                    *net_line = net_line.replace(&plain, &with_attrs);
+                }
+            }
+        }
+    }
+
+    imported.sheet_uid = existing.sheet_uid.clone().or(imported.sheet_uid);
+    if existing.description.is_some() {
+        imported.description = existing.description.clone();
+    }
+    imported.constraints = existing
+        .constraints
+        .iter()
+        .cloned()
+        .map(|mut c| {
+            if let Some(new_ref) = renamed_refdes.get(&c.target) {
+                c.target = new_ref.clone();
+            }
+            let mut updated_params = IndexMap::new();
+            for (k, v) in c.params {
+                let new_v = if let Some((part, pin)) = v.split_once('.') {
+                    if let Some(new_ref) = renamed_refdes.get(part) {
+                        format!("{new_ref}.{pin}")
+                    } else {
+                        v
+                    }
+                } else {
+                    v
+                };
+                updated_params.insert(k, new_v);
+            }
+            ConstraintDef {
+                params: updated_params,
+                ..c
+            }
+        })
+        .collect();
+
+    Ok(imported)
 }

@@ -32,6 +32,19 @@ This log records every 3-person AI team sprint, subagent branch ownership (to pr
 
 ---
 
+## Sprint: `authentic-kicad-live-sync` — 2026-12-10
+- **Lead Branch**: `lead/authentic-kicad-live-sync` (base: `main`)
+- **Status**: `IN_PROGRESS`
+
+### Task & Ownership Manifest (Anti-Duplication)
+| Engineer | Branch | Assigned Paths | Task Summary | Review Status |
+| :--- | :--- | :--- | :--- | :--- |
+| `lead-architect` | `lead/authentic-kicad-live-sync` | `crates/j2e-core/`, `crates/j2e-parts/`, `crates/j2e-kicad/`, `crates/j2e-cli/`, `.ai/history/` | Fix `BUG-004`..`BUG-006`; upgrade `j2e-kicad` (`KiCadExportOptions`, authentic `lib_symbols`, `1.27mm/2.54mm` grid, `(instances ...)`, `(no_connect ...)`, `sync_kicad_companion_project`, `import_kicad_sch_sync`, `serialize_mao_preserving_comments`); upgrade `j2e-cli` (`sync`, `import-kicad --sync`, `PartResolver`) | OWNER |
+| `layout-studio-engineer` | `agent/layout-studio/live-kicad-companion` | `crates/j2e-studio/`, `crates/j2e-sch-layout/src/router.rs` | Wire Live KiCad Sync + comment-preserving save (`Ctrl+S`) + Reverse Sync (`KiCad -> .mao`) + `Live KiCad` / `← Pull KiCad` UI in `j2e-studio`; add obstacle-aware Z-route `mid_x` clearance nudge in `router.rs` | PENDING |
+| `qa-local-worker` | `agent/qa-local/kicad-roundtrip-suite` | `crates/j2e-kicad/tests/`, `crates/j2e-parts/tests/mao_part_spec_tests.rs` | Build KiCad round-trip sync tests (`mao -> kicad_sch -> human edit -> sync`), strict `1.27mm` grid audit, companion project tests, and `BUG-004`..`BUG-006` spec tests via `claude_worker` | PENDING |
+
+---
+
 ## Sprint: `parts-core-and-full-pin-ux` — 2026-12-10
 - **Lead Branch**: `lead/parts-core-and-full-pin-ux` (base: `main`)
 - **Status**: `READY_FOR_USER_MERGE`
