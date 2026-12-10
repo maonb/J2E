@@ -26,6 +26,7 @@ description: Mandatory Git branch isolation per subagent, anti-duplication lock,
   - Commit body includes: Agent role, files/tests verified, and `claude_worker` Audit Card status if used.
 - When `lead-architect` merges a subagent branch into `lead/<feature>`, it MUST use **`git merge --no-ff <agent-branch>`** so full branch & commit history is preserved in `git log --graph`.
 - `lead-architect` appends a concise review & merge entry to `.ai/history/SPRINT_LOG.md`.
+- **Out-of-Scope Bug Tracking (`.ai/history/BUG_TRACKER.md`)**: If any subagent discovers a bug outside its assigned scope, it MUST NOT edit unrelated files or modify `.ai/history/BUG_TRACKER.md` concurrently from a parallel branch. Instead, it reports the bug (`Location`, `Severity`, `Repro`, `Suggested Fix`) in its handoff report, and `lead-architect` logs/updates its status & lifecycle history in `.ai/history/BUG_TRACKER.md` on `lead/<feature>`.
 
 ## 4. Review, Integration & User Handoff to `main`
 1. Subagents finish on their own branch, run crate-level verification, commit cleanly, and report their branch name + commit hash to `lead-architect`. Subagents NEVER merge into `lead/*` or `main`.
