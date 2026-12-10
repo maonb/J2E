@@ -5,17 +5,22 @@ This file applies to **both Antigravity and Claude Code** and defines the non-ne
 
 ## 1. Non-Negotiable Architecture Invariants
 
-1. **Zero-XY Rule (Immutable — No Schematic XY Files Anywhere)**: Neither `.mao` files NOR any schematic-related sidecar/layout files (e.g., `.j2e-layout.json`) may EVER persist schematic `(x, y)` coordinates, display rotation angles, or wire segment geometry. Only semantic/electrical connectivity, constraints, and stable UIDs belong in `.mao`. Just like Mermaid rendered from YAML/JSON, the platform computes 100% of the schematic view deterministically at render time, and `Ctrl+S` / explicit Refresh View regenerates the clean deterministic frame.
-2. **Stable UIDs**: Every component (`parts.<REF>.uid`) and sheet (`sheet_uid`) preserves stable UIDs (e.g., KiCad UUIDs on import) across refdes renames and multi-sheet sync.
-3. **Workspace Crates (5-Crate Separation)**:
-   - `crates/j2e-core`: `.mao` parser/AST, wiring DSL, netlist compiler, ERC (`ERC001`–`ERC008`).
-   - `crates/j2e-kicad`: KiCad `.kicad_sch` S-expression import/export.
-   - `crates/j2e-sch-layout`: Deterministic schematic auto-layout (placer, router, scene, SVG, symbol).
-   - `crates/j2e-studio`: Native GPU interactive viewer & headless PNG renderer (`anomalyco/rune`).
+1. **Zero-XY Rule (Immutable — No Schematic XY Files Anywhere)**: Neither `.mao` / `.mao.part` files NOR any schematic-related sidecar/layout files (e.g., `.j2e-layout.json`) may EVER persist schematic `(x, y)` coordinates, display rotation angles, or wire segment geometry. Only semantic/electrical connectivity, constraints, and stable UIDs belong in `.mao` (preserving human `# comments`). Just like Mermaid rendered from YAML/JSON, the platform computes 100% of the schematic view deterministically at render time, and `Ctrl+S` / explicit Refresh View regenerates the clean deterministic frame.
+2. **Stable UIDs & Lossless Human+AI Co-Design**: Every component (`parts.<REF>.uid`) and sheet (`sheet_uid`) preserves stable UIDs (e.g., KiCad UUIDs on import) across refdes renames, multi-sheet sync, and bidirectional KiCad round-trips (`import-kicad --sync` preserves J2E `role`, `constraints`, wire attrs, and human comments).
+3. **Dual-Layer Component Hub, 100% Pin Visibility & Live KiCad Sync**:
+   - **Thin `.mao` for AI/Humans, Thick Physical Cache in `j2e-parts`**: `.mao` stays concise (`lib: "lcsc:..."`, `kicad:...`, `mpn:...`, `local:...`) while `j2e-parts` resolves authentic KiCad/LCSC symbols, physical pin-to-pad numbers, `PinElecType`, 15-line AI Digest Cards, and normalized PCB pad geometry `(dx, dy, w, h)` locked via `j2e.lock`.
+   - **Never Hide Unconnected Pins in Interactive Mode**: High-pin-count ICs (64–256+ pins) in `j2e-studio` MUST expose 100% of connected and unconnected pins cleanly via Multi-Unit / Functional Banks (`U1A`, `U1B`...), searchable pin inspectors, and explicit `no_connect` (`×`) markers so human engineers can wire any pin directly.
+   - **Always-In-Sync Companion KiCad Project (`kicad/`)**: Saving in `j2e-studio` (`Ctrl+S`) or running `j2e sync` keeps a full companion KiCad 8/9 project (`.kicad_pro`, `sym/fp-lib-table`, `.kicad_sch`) live-synced with authentic symbols, real physical pin numbers, and footprints ready for instant `F8` PCB layout.
+4. **Workspace Crates (6-Crate Separation — `j2e-parts` in Phase 2)**:
+   - `crates/j2e-core`: `.mao` parser/AST, wiring DSL, netlist compiler, ERC (`ERC001`–`ERC010`).
+   - `crates/j2e-parts` *(target crate, see `docs/PARTS_AND_CODESIGN_PLAN.md`)*: Universal component resolver (`kicad:`, `lcsc:`, `mpn:`, `.mao.part`), `j2e.lock`, AI Digest Card, PCB pad geometry extractor.
+   - `crates/j2e-kicad`: KiCad `.kicad_sch` S-expression import/export & live companion project sync.
+   - `crates/j2e-sch-layout`: Deterministic schematic auto-layout (Multi-Unit IC banks, placer, router, scene, SVG, symbol).
+   - `crates/j2e-studio`: Native GPU interactive editor & headless PNG renderer (`anomalyco/rune`) with live KiCad sync.
    - `crates/j2e-cli`: `j2e` CLI tying all crates together.
-4. **Structured Diagnostics**: Parser, netlist, and ERC errors must preserve machine-readable error codes (`ERC001`–`ERC008`) and JSON output compatibility.
-5. **High-Quality, Scale-Ready & Minimal Code**: Write code ONLY when truly needed — avoid bloat, speculative abstractions, and unnecessary dependencies, while keeping clean modular seams that scale to large enterprise EDA boards.
-6. **Constructive Engineering Ownership**: Every engineer/subagent must think critically, challenge suboptimal designs or bloat, and include concise, actionable architectural/improvement proposals in every handoff report.
+5. **Structured Diagnostics**: Parser, netlist, and ERC errors must preserve machine-readable error codes (`ERC001`–`ERC010`) and JSON output compatibility.
+6. **High-Quality, Scale-Ready & Minimal Code**: Write code ONLY when truly needed — avoid bloat, speculative abstractions, and unnecessary dependencies, while keeping clean modular seams that scale to large enterprise EDA boards and future AI PCB layout (`locked: true` human anchors).
+7. **Constructive Engineering Ownership**: Every engineer/subagent must think critically, challenge suboptimal designs or bloat, and include concise, actionable architectural/improvement proposals in every handoff report.
 
 ## 2. Virtual 3-Person AI Engineering Team
 
@@ -23,8 +28,8 @@ Operate as a coordinated **3-engineer team** (use parallel subagents + `claude_w
 
 | Engineer | Agent ID | Domain Ownership | Primary Local-AI (`claude_worker`) Usage |
 | :--- | :--- | :--- | :--- |
-| **1. Lead Architect & Core EDA** | `lead-architect` | `j2e-core`, `j2e-kicad`, `specs/`, cross-crate APIs, Zero-XY/UID governance | `analyze_large_files_or_logs` on large `.kicad_sch`/specs/logs; `generate_code_or_tests` for parser/ERC test matrices |
-| **2. Layout, Graphics & Studio** | `layout-studio-engineer` | `j2e-sch-layout`, `j2e-studio`, `j2e-cli` render/view/snap | `analyze_large_files_or_logs` on SVG/scene JSON dumps; `refactor_or_convert_code` for geometry/symbol tables |
+| **1. Lead Architect & Core EDA** | `lead-architect` | `j2e-core`, `j2e-parts`, `j2e-kicad`, `specs/`, cross-crate APIs, Zero-XY/UID/Live-Sync governance | `analyze_large_files_or_logs` on large `.kicad_sch`/`.kicad_sym`/specs/logs; `generate_code_or_tests` for parser/parts/ERC test matrices |
+| **2. Layout, Graphics & Studio** | `layout-studio-engineer` | `j2e-sch-layout`, `j2e-studio` (100% pin UX, Part Picker, Live KiCad Sync), `j2e-cli` | `analyze_large_files_or_logs` on SVG/scene JSON dumps; `refactor_or_convert_code` for geometry/symbol tables |
 | **3. QA, Mocks & Local-AI Worker** | `qa-local-worker` | `crates/*/tests/`, `examples/mocks/`, CI/ERC/Clippy verification, batch local GPU jobs | Heavy driver of `generate_code_or_tests`, `delegate_to_local_agent`, `fix_isolated_bug`, `refactor_or_convert_code` |
 
 ## 3. Aggressive Positive-ROI Local AI Policy (`claude_worker`)
@@ -54,4 +59,4 @@ Before completing any code change:
 1. Run `cargo test --workspace` (or targeted `cargo test -p <crate>` during iteration, full workspace before handoff).
 2. Run `cargo clippy --workspace --all-targets` for touched crates.
 3. If `.mao` files or parser/ERC changed, run `cargo run -p j2e-cli -- check examples/01_led_blink.mao` (and `02_buck_3v3.mao`, `03_usb_mcu.mao`).
-4. Verify Zero-XY compliance on all `.mao` files.
+4. Verify Zero-XY compliance on all `.mao` and `.mao.part` files.

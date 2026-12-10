@@ -4,18 +4,22 @@
 
 ---
 
-## 1. J2E Philosophy & the 5 Technology Pillars
+## 1. J2E Philosophy & the 6 Technology Pillars
 
-To handle enterprise-grade complex boards (PC mainboards, server motherboards, AI accelerator cards, automotive/aerospace boards, 12–32-layer multi-board systems), J2E bets on 5 non-negotiable technology pillars:
+To handle enterprise-grade complex boards (PC mainboards, server motherboards, AI accelerator cards, automotive/aerospace boards, 12–32-layer multi-board systems) while keeping **both AI agents and human engineers** extraordinarily productive, J2E bets on 6 non-negotiable technology pillars:
 
-1. **AI-First Semantic IR (`.mao` & `.mao.pcb`) & the Zero-XY + UID Principle:**
-   - **The immutable rule (Strict Zero-XY & No-Sidecar Principle):** Neither `.mao` files **NOR any schematic-related sidecar/layout files** ever store component `(x, y)` positions, display rotation angles, or per-segment schematic wire coordinates. Just as Mermaid renders diagrams purely from text/YAML/JSON, 100% of schematic layout and routing is generated deterministically by the platform from semantic `.mao` alone; UI edits only map **semantics and electrical connectivity** into `.mao`, and saving (`Ctrl+S`) or triggering Refresh View regenerates the clean deterministic frame.
-   - **Unique identification (`uid`):** Every component (`parts.<REF>.uid`) and sheet (`sheet_uid`) carries a **unique UID** (preserving KiCad UUIDs on import, or deterministically generated) to link multiple schematics/multi-board designs together, preserve component identity even when `Refdes` changes, and stay 1-1 in sync with PCB/PLM.
-   - Complete separation of *engineering intent* from *coordinate geometry*, letting AI agents and engineers work together on a clean text standard that supports Git diff/merge/CI-CD.
-2. **Pure Rust High-Performance Core:** The entire Parser, Netlist Graph, Spatial R-Tree, Physics Solver, DRC/ERC, and RL Environment are written in Rust — delivering multi-core parallel compute performance (Rayon/SIMD) and absolute memory safety.
-3. **Native GPU UI & Deterministic Headless (`anomalyco/rune`):** A single UI codebase running smoothly at 120fps+ on Linux/macOS/Windows/Web, while also running headless so AI can "see" (render PNGs) and UI automation tests can run in CI/CD.
-4. **Physics-Grounded Sign-Off (SI / PI / Thermal / SPICE / EMC):** Not just "routing that connects" — J2E integrates physics solvers to guarantee the circuit actually works at high speed (DDR5, PCIe Gen5/6, 100G SerDes, hundred-amp VRM power).
-5. **Hybrid RL + Exact Deterministic Solvers:** Reinforcement Learning (similar to the AlphaChip / Circuit Training architecture) for ultra-large combinatorial problems (Macro Floorplanning, Pin-Swapping, Congestion Routing), combined with exact Rust geometric algorithms to guarantee 0 DRC violations.
+1. **AI-First & Human-Friendly Semantic IR (`.mao` & `.mao.pcb`) + Zero-XY + Stable UIDs:**
+   - **The immutable rule (Strict Zero-XY & No-Sidecar Principle):** Neither `.mao` files **NOR any schematic-related sidecar/layout files** ever store component `(x, y)` positions, display rotation angles, or per-segment schematic wire coordinates. Just as Mermaid renders diagrams purely from text/YAML/JSON, 100% of schematic layout and routing is generated deterministically by the platform from semantic `.mao` alone; UI edits only map **semantics and electrical connectivity** into `.mao` (preserving human `# comments`), and saving (`Ctrl+S`) or triggering Refresh View regenerates the clean deterministic frame.
+   - **Unique identification (`uid`):** Every component (`parts.<REF>.uid`) and sheet (`sheet_uid`) carries a **unique UID** (preserving KiCad UUIDs on import, or deterministically generated) to link multiple schematics/multi-board designs together, preserve component identity even when `Refdes` changes, and stay 1-1 in sync with KiCad/PCB/PLM.
+   - **Dual-Layer Component Abstraction (Thin for AI, Thick Under the Compiler):** AI and engineers write ultra-concise semantic `.mao` using functional pin names (`U1.VIN`, `U1.PH`, `U2.PB6`) and clean library URIs (`kicad:`, `lcsc:`, `mpn:`, `local:`) without pasting 100-pin lists or graphics coordinates. Underneath, `j2e-parts` resolves full real-world symbols, physical pin-to-pad mappings, electrical pin types, and normalized PCB pad geometry `(dx, dy, w, h)` — while serving a 15-line **AI Digest Card** when LLMs query a component.
+2. **First-Class Human + AI Co-Design & Always-In-Sync Live KiCad Companion:**
+   - **100% Interactive Pin Visibility for High-Pin-Count ICs:** In `j2e-studio`, 64–256+ pin MCUs/FPGAs never hide unconnected pins in edit mode. Large parts organize into readable **Multi-Unit / Functional Banks** (`U1A` Power, `U1B` GPIO...) with searchable pinout inspection, explicit `no_connect` (`×`) toggles, and clickable snap targets on every free pin so humans can wire any pin effortlessly.
+   - **Always-In-Sync KiCad Companion Project (`kicad/`):** Saving `.mao` in `j2e-studio` (`Ctrl+S`) or running `j2e sync` automatically updates a complete companion KiCad 8/9 project (`.kicad_pro`, `sym-lib-table`, `fp-lib-table`, `.kicad_sch`) backed by cached `libs/` and `j2e.lock` — embedding authentic KiCad/LCSC symbols, real physical pin numbers, and footprints ready for instant `F8` PCB layout. Conversely, human edits in KiCad sync back into `.mao` via `uid` without losing J2E `role`, `constraints`, or comments.
+   - **Human Anchor Protection on PCB (`locked: true`):** When transitioning to `.mao.pcb`, components and critical traces placed/locked by human engineers act as immutable anchors that AI placers/routers respect 100%.
+3. **Pure Rust High-Performance Core:** The entire Parser, Component Hub (`j2e-parts`), Netlist Graph, Spatial R-Tree, Physics Solver, DRC/ERC, and RL Environment are written in Rust — delivering multi-core parallel compute performance (Rayon/SIMD) and absolute memory safety.
+4. **Native GPU UI & Deterministic Headless (`anomalyco/rune`):** A single UI codebase running smoothly at 120fps+ on Linux/macOS/Windows/Web, while also running headless so AI can "see" (render PNGs) and UI automation tests can run in CI/CD.
+5. **Physics-Grounded Sign-Off (SI / PI / Thermal / SPICE / EMC):** Not just "routing that connects" — J2E integrates physics solvers to guarantee the circuit actually works at high speed (DDR5, PCIe Gen5/6, 100G SerDes, hundred-amp VRM power).
+6. **Hybrid RL + Exact Deterministic Solvers:** Reinforcement Learning (similar to the AlphaChip / Circuit Training architecture) for ultra-large combinatorial problems (Macro Floorplanning, Pin-Swapping, Congestion Routing), combined with exact Rust geometric algorithms to guarantee 0 DRC violations.
 
 ---
 
@@ -33,7 +37,7 @@ flowchart TB
         MAO_SCH["Schematic IR (.mao)\nHierarchical, Multi-channel, Variants"]
         MAO_PCB["PCB Spatial IR (.mao.pcb)\nStackup, Zones, High-Speed Rules"]
         MAO_SYS["System Multi-Board IR (.mao.sys)\nBoard-to-Board, Rigid-Flex, Harness"]
-        Parts["Universal Component & PLM Hub\n(KiCad, LCSC, DigiKey, AVL, Lifecycle)"]
+        Parts["Universal Component Hub (j2e-parts)\n(KiCad, LCSC/EasyEDA, SnapEDA, .mao.part, j2e.lock)"]
     end
 
     subgraph Engines["3. Pure Rust Compute Core (Core Engines)"]
@@ -44,7 +48,7 @@ flowchart TB
     end
 
     subgraph Fab["4. Manufacturing & Industrial Integration"]
-        EDA_Bridge["Bidirectional Bridges\n(KiCad, Altium/Specctra DSN, OrCAD)"]
+        EDA_Bridge["Live Companion & Bidirectional Bridges\n(Always-In-Sync KiCad Project, Altium/Specctra, OrCAD)"]
         FabOut["Manufacturing Sign-Off\n(IPC-2581, ODB++, Gerber X3, STEP, BOM/CPL)"]
         DFM["DFM / DFA / DFT Rule Packs\n(JLCPCB, TTM, AT&S, IPC-2221/6012)"]
     end
@@ -109,7 +113,7 @@ Each phase is measured by **a real benchmark board** designed entirely on J2E, t
 | Phase | Timeline | Technical Focus | Benchmark Board for Verification |
 | :--- | :--- | :--- | :--- |
 | **Phase 1: Foundation & Schematic MVP** | Months 1–3 | `.mao` spec v0.1, `j2e-core` (Parser/AST/ERC), KiCad Bridge (`.kicad_sch`), Auto-Schematic Layout, `j2e-studio` on `anomalyco/rune` (Desktop/Web/Headless PNG). | 3.3V 3A Buck power circuit + basic STM32/RP2040 MCU (openable & cross-checkable in KiCad). |
-| **Phase 2: AI Agent, Parts Hub & SPICE** | Months 4–6 | `j2e-mcp` (MCP Server for AI), Universal `.mao.part` (KiCad + LCSC + Datasheet-to-Part AI), Hierarchical Blocks & Variants, **ngspice** simulation integration, basic Hardware CI/CD. | Complete IoT board (ESP32-S3 + USB-C PD + Sensors + ESD protection) with SPICE simulation reports & automated CI. |
+| **Phase 2: Parts Hub, Co-Design & Live KiCad Sync** | Months 4–6 | `j2e-parts` (`kicad:`, `lcsc:`, `mpn:`, `.mao.part` + `j2e.lock` + AI Digest Card), 100% interactive Multi-Unit pin UX in `j2e-studio`, Always-In-Sync `kicad/` companion project (authentic symbols + real pin numbers + UID round-trip), `j2e-mcp`, **ngspice**, Hardware CI/CD. *(See [`docs/PARTS_AND_CODESIGN_PLAN.md`](./PARTS_AND_CODESIGN_PLAN.md))* | Complete IoT board (ESP32-S3/STM32 + USB-C PD + Sensors + ESD) co-designed by AI + Human in Studio & synced 1:1 into KiCad PCB (`F8`). |
 | **Phase 3: `.mao.pcb` & 2–4 Layer Engine** | Months 7–12 | `.mao.pcb` spec v1.0, Stackup & IPC-2141 Impedance Calculator, R-Tree Spatial Engine, Placement Solver, Router + Copper Pour + DRC integration, KiCad PCB & Gerber/IPC-2581 export. | **Real 4-layer board** (USB High-Speed, Buck-Boost, Ethernet RMII) auto-laid-out by AI + Solver, fabricated and run. |
 | **Phase 4: RL Layout Gym & High-Speed 6–8L** | Months 13–20 | `j2e-rl-env` (Vectorized RL Placement/Pin-Swap), Rust Gridless Push-and-Shove Router, BGA Fanout (0.5mm–0.8mm), Differential Phase/Delay Tuning, 2.5D SI/PI & RPD Checker. | **6–8-layer Linux SBC / Compute Module Carrier** (HDMI, MIPI CSI/DSI, Gigabit Ethernet, PCIe Gen3, multi-phase power). |
 | **Phase 5: Desktop-Class & Multi-Board Pro** | Months 21–30 | HDI 12–16+ layers (Microvias, Backdrilling), DDR4/DDR5 & PCIe Gen4/5 Sign-off, DC IR-Drop & 3D Thermal Solver, `.mao.sys` Multi-Board & STEP MCAD Sync, DFM/DFA/DFT Rule Packs. | **Mini-ITX mainboard-class board / FPGA SoC + DDR4/5** (10–12 layers) with 0 DRC/SI/PI violations. |

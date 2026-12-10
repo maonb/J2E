@@ -5,12 +5,10 @@ It treats hardware design as code: circuits are described in the human-readable,
 Git-friendly **`.mao`** format (YAML + a Mermaid-like wiring DSL), then automatically
 laid out, checked (ERC), rendered, and exchanged with KiCad.
 
-The core design invariant is the **Strict Zero-XY Rule**: neither `.mao` files nor any
-schematic-related sidecar files ever store schematic coordinates or wire geometry —
-only semantic/electrical connectivity and stable UIDs belong in `.mao`. Just like
-Mermaid rendered from YAML/JSON, 100% of schematic placement and routing is generated
-deterministically by the platform (`Ctrl+S` or Refresh View regenerates the clean frame),
-making files ideal for `git diff`/merge, CI/CD, and AI agents.
+The core design philosophy combines **AI-First Speed** with **First-Class Human Co-Design**:
+1. **Strict Zero-XY Rule**: Neither `.mao` files nor any schematic sidecar files ever store schematic coordinates or wire geometry — only semantic/electrical connectivity, design constraints, and stable UIDs belong in `.mao`. Just like Mermaid rendered from YAML/JSON, 100% of schematic placement and routing is computed deterministically (`Ctrl+S` or Refresh View regenerates the clean frame), making files ideal for `git diff`/merge, CI/CD, and AI agents.
+2. **Dual-Layer Universal Component Hub (`j2e-parts` roadmap)**: AI and engineers write concise semantic `.mao` (`lib: "lcsc:C9865"`, `lib: "kicad:Device:R"`, or custom `.mao.part`) and wire by functional pin names (`U1.VIN`, `U2.PB6`), while the Rust compiler resolves authentic KiCad/LCSC symbols, exact physical pin numbers, electrical types, and PCB pad geometry underneath.
+3. **100% Interactive Pin UX & Live KiCad Companion Sync**: High-pin-count ICs (64–200+ pins) expose all connected and unconnected pins cleanly via Multi-Unit banks and searchable pin inspectors in **J2E Studio**, while saving (`Ctrl+S`) keeps a companion **KiCad 8/9 project** (`kicad/`) live-synced with real symbols, real pin numbers, and footprints ready for instant `F8` PCB layout.
 
 ## Screenshots
 
@@ -38,10 +36,11 @@ making files ideal for `git diff`/merge, CI/CD, and AI agents.
 
 | Crate | Description |
 |---|---|
-| `j2e-core` | `.mao` parser (AST), netlist compiler, ERC, wiring DSL |
-| `j2e-kicad` | KiCad `.kicad_sch` S-expression import/export |
-| `j2e-sch-layout` | Deterministic schematic auto-layout (placer, router, scene, SVG) |
-| `j2e-studio` | GPU interactive viewer + headless PNG renderer (rune) |
+| `j2e-core` | `.mao` parser (AST), netlist compiler, ERC (`ERC001`–`ERC010`), wiring DSL |
+| `j2e-parts` *(Phase 2)* | Universal component resolver (`kicad:`, `lcsc:`, `mpn:`, `.mao.part`), `j2e.lock`, AI Digest Card & PCB pad geometry |
+| `j2e-kicad` | KiCad `.kicad_sch` S-expression import/export & live companion project sync |
+| `j2e-sch-layout` | Deterministic schematic auto-layout (Multi-Unit IC banks, placer, router, scene, SVG) |
+| `j2e-studio` | GPU interactive editor + headless PNG renderer (`anomalyco/rune`) |
 | `j2e-cli` | `j2e` command-line interface tying it all together |
 
 ## Quick Start
@@ -110,7 +109,8 @@ nets:
   - D1.K --> rail(GND)
 ```
 
-See [`specs/mao-v0.1.md`](specs/mao-v0.1.md) for the full format specification and
+See [`specs/mao-v0.1.md`](specs/mao-v0.1.md) and [`specs/mao-part-v0.1.md`](specs/mao-part-v0.1.md) for format specifications,
+[`docs/PARTS_AND_CODESIGN_PLAN.md`](docs/PARTS_AND_CODESIGN_PLAN.md) for the Universal Component Hub & Human+AI Co-Design blueprint, and
 [`docs/MASTER_PLAN.md`](docs/MASTER_PLAN.md) for the long-term roadmap.
 
 ## Examples

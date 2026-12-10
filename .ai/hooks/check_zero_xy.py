@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Zero-XY Rule PreToolUse guard for both Antigravity and Claude Code.
 
-Blocks writes/edits to `.mao` files that introduce forbidden schematic coordinate
+Blocks writes/edits to `.mao` and `.mao.part` files that introduce forbidden schematic coordinate
 keys (x, y, pos, position, coords, rotation, angle, wire_points, segments, bbox).
 """
 
@@ -103,7 +103,7 @@ def main() -> int:
         return 0
 
     path, chunks = extract_target(payload, args.platform)
-    if not path.endswith(".mao") or not chunks:
+    if not (path.endswith(".mao") or path.endswith(".mao.part")) or not chunks:
         emit_allow(args.platform)
         return 0
 
@@ -111,8 +111,8 @@ def main() -> int:
     if violations:
         reason = (
             f"Zero-XY Rule violation in {path}: forbidden coordinate/layout key(s) "
-            f"detected ({', '.join(violations)}). `.mao` files must only store "
-            f"semantic/electrical connectivity and UIDs — never schematic geometry."
+            f"detected ({', '.join(violations)}). `.mao` and `.mao.part` files must only store "
+            f"semantic/electrical definitions and UIDs — never schematic geometry."
         )
         emit_deny(args.platform, reason)
         return 0

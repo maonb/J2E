@@ -25,9 +25,10 @@ description: Rust quality standards, ERC verification, and Architect Audit Card 
 | Scope Changed | Required Verification Command |
 | :--- | :--- |
 | `j2e-core` | `cargo test -p j2e-core && cargo run -p j2e-cli -- check examples/02_buck_3v3.mao` |
+| `j2e-parts` *(once created)* | `cargo test -p j2e-parts` |
 | `j2e-kicad` | `cargo test -p j2e-kicad` |
 | `j2e-sch-layout` | `cargo test -p j2e-sch-layout && cargo run -p j2e-cli -- render examples/02_buck_3v3.mao -o /tmp/j2e_verify.svg` |
-| `j2e-studio` | `cargo check -p j2e-studio` (plus headless snap test if GPU available) |
+| `j2e-studio` | `cargo test -p j2e-studio && cargo check -p j2e-studio` (plus headless snap test if GPU available) |
 | Any PR / Final Handoff | `cargo test --workspace && cargo clippy --workspace --all-targets` |
 
 ## 4. Mandatory Review of `claude_worker` Outputs

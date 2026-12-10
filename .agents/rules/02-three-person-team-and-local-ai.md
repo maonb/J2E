@@ -6,17 +6,17 @@ description: 3-person virtual engineering team operating model and local claude_
 
 ## 1. Team Topology (3 Engineers Working in Parallel)
 When a task touches multiple crates, adds a feature + tests + mocks, or requires deep investigation:
-1. **Engineer 1 — `lead-architect`** (Core Rust & EDA):
-   - Owns `j2e-core`, `j2e-kicad`, `specs/`, cross-crate trait/struct contracts, and final architectural sign-off.
-2. **Engineer 2 — `layout-studio-engineer`** (Layout, Geometry & GPU Studio):
-   - Owns `j2e-sch-layout`, `j2e-studio`, `j2e-cli` visualization/render paths, deterministic placement/routing invariants.
+1. **Engineer 1 — `lead-architect`** (Core Rust, Universal Parts & KiCad Fidelity):
+   - Owns `j2e-core`, `j2e-parts`, `j2e-kicad`, `specs/`, cross-crate trait/struct contracts, Live KiCad Companion fidelity, and final architectural sign-off.
+2. **Engineer 2 — `layout-studio-engineer`** (Layout, 100% Pin UX & GPU Studio):
+   - Owns `j2e-sch-layout` (Multi-Unit IC banking, `LayoutOptions`), `j2e-studio` (100% interactive pin wiring, Component Picker, Live KiCad Sync on `Ctrl+S`), `j2e-cli` visualization/CLI UX.
 3. **Engineer 3 — `qa-local-worker`** (QA, Mocks & Local GPU Orchestrator):
-   - Owns `crates/*/tests/`, `examples/mocks/`, ERC/Clippy/visual regression gates, and high-volume `claude_worker` local GPU delegation.
+   - Owns `crates/*/tests/`, `examples/mocks/` (`.mao`, `.mao.part`, `.kicad_sch`, LCSC fixtures), ERC/Clippy/visual regression gates, and high-volume `claude_worker` local GPU delegation.
 
 ## 2. File-Ownership & Conflict Avoidance
 - Never have two agents edit the same `.rs` file simultaneously.
 - Split work cleanly by crate or by `src/` vs `tests/` + `examples/mocks/`.
-- Merge order: `j2e-core` types/APIs first → `j2e-kicad` / `j2e-sch-layout` / `j2e-studio` → `j2e-cli` → `tests/` & `examples/mocks/`.
+- Merge order: `j2e-core` / `j2e-parts` types & APIs first → `j2e-sch-layout` / `j2e-kicad` / `j2e-studio` → `j2e-cli` → `tests/` & `examples/mocks/`.
 
 ## 3. Maximizing Local GPU Throughput & Quality (`claude_worker`)
 `claude_worker` runs free on 2x local RTX PRO 4500 GPUs (128k context, ~120 tok/s) with a 4-layer AST Quality Gate:

@@ -3,8 +3,9 @@
 **`.mao` (*Modular Autonomous Open-circuit*)** is an AI-native, human-readable, Git-friendly circuit description format combining **YAML** for structured declarations with a **Mermaid-like Wiring DSL** for connectivity and electrical constraints.
 
 > **Core Design Invariants:**
-> 1. **Zero-XY Rule:** `.mao` files MUST NEVER store schematic `(x, y)` coordinates, symbol placement positions, or wire segment geometry. UI edits only map semantic & electrical connectivity back into `.mao`.
-> 2. **Stable UIDs (`uid` / `sheet_uid`):** Every schematic sheet and every component carries a stable `uid` (preserving KiCad UUIDs on import or deterministically generated) to enable cross-sheet linking, multi-board references, and safe refdes renaming.
+> 1. **Zero-XY Rule:** `.mao` files MUST NEVER store schematic `(x, y)` coordinates, symbol placement positions, or wire segment geometry. UI edits only map semantic & electrical connectivity back into `.mao` (preserving human `# comments`).
+> 2. **Stable UIDs (`uid` / `sheet_uid`):** Every schematic sheet and every component carries a stable `uid` (preserving KiCad UUIDs on import or deterministically generated) to enable cross-sheet linking, multi-board references, safe refdes renaming, and lossless bidirectional KiCad sync.
+> 3. **Dual-Layer Component Simplicity:** `.mao` stays concise for AI and humans — components reference real-world libraries via `lib:` URIs (`kicad:`, `lcsc:`, `mpn:`, `local:`) or smart `type`+`pkg` defaults without repeating huge pin tables, while `j2e-parts` resolves physical pin numbers, electrical pin types, symbol graphics, and PCB footprints underneath.
 
 ---
 
@@ -27,11 +28,12 @@ parts:
   <REFDES>:
     uid: "e5f6a7b8-..."    # stable unique ID across sheets/boards/KiCad
     type: "res"            # passive/generic type: res, cap, ind, diode, led, mosfet, ic, conn, mechanical...
-    lib: "mpn:TPS54331DR"  # optional universal component ID (mpn:, lcsc:, kicad:, custom:)
+    lib: "lcsc:C9865"      # optional universal component URI (kicad:, lcsc:, mpn:, local:)
     val: "10k"             # optional value
-    pkg: "0402"            # optional package / footprint hint
+    pkg: "0402"            # optional package / footprint hint (smart-mapped to standard KiCad footprints)
     role: "Pullup"         # optional semantic role for AI & Auto-Layout
-    pins: [1, 2]           # optional explicit pin list for ERC validation
+    pins: [1, 2]           # optional explicit pin override (auto-loaded when `lib:` resolves via j2e-parts)
+    no_connect: ["NC1"]    # optional list of pins intentionally left unconnected (`×` in Studio / KiCad)
     attrs:                 # optional arbitrary key-value properties (volt, tol, isat, dielec...)
       tol: "1%"
 
@@ -91,3 +93,5 @@ Each operator creates or merges a net between its left and right endpoints. If a
 | `ERC006` | Warning | Unused part declared in `parts` with zero connected pins |
 | `ERC007` | Warning | No reference rail (`reference: true`, e.g. `GND`) declared in `rails` |
 | `ERC008` | Error | Constraint references an unknown part or net |
+| `ERC009` | Error | Pin electrical conflict on net (e.g. two `output` or `power_out` pins shorted together, when resolved via `j2e-parts`) |
+| `ERC010` | Warning | Required `power_in` pin on a resolved component is neither connected nor marked in `no_connect` |

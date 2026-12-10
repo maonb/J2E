@@ -22,8 +22,8 @@ main  (PROTECTED — User merges only!)
 
 | Engineer | Agent Name | Branch Pattern | Owns | Must NOT Edit Simultaneously |
 | :--- | :--- | :--- | :--- | :--- |
-| **Engineer 1** | `lead-architect` | `lead/<feature>` | `crates/j2e-core/`, `crates/j2e-kicad/`, `specs/`, review & `--no-ff` merges | `j2e-sch-layout`, `j2e-studio` while E2 works |
-| **Engineer 2** | `layout-studio-engineer` | `agent/layout-studio/<task>` | `crates/j2e-sch-layout/`, `crates/j2e-studio/`, `crates/j2e-cli/` | `j2e-core`, `j2e-kicad`, `examples/mocks/` |
+| **Engineer 1** | `lead-architect` | `lead/<feature>` | `crates/j2e-core/`, `crates/j2e-parts/`, `crates/j2e-kicad/`, `specs/`, review & `--no-ff` merges | `j2e-sch-layout`, `j2e-studio` while E2 works |
+| **Engineer 2** | `layout-studio-engineer` | `agent/layout-studio/<task>` | `crates/j2e-sch-layout/`, `crates/j2e-studio/`, `crates/j2e-cli/` | `j2e-core`, `j2e-parts`, `j2e-kicad`, `examples/mocks/` |
 | **Engineer 3** | `qa-local-worker` | `agent/qa-local/<task>` | `crates/*/tests/`, `examples/mocks/`, `claude_worker` batch jobs | `crates/*/src/` (unless assigned isolated fix) |
 
 ## 2. Step-by-Step Execution Playbook

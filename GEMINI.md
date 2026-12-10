@@ -14,5 +14,5 @@ Follow all shared invariants and the 3-person team model in [`AGENTS.md`](./AGEN
   - `local-worker-batch` — High-throughput `claude_worker` local GPU workflows
   - `j2e-mock-factory` — Generate Zero-XY `.mao` / `.kicad_sch` / Rust test mocks
   - `j2e-eda-verify` — Full Rust + ERC + Layout/SVG verification gate
-- **Hooks**: `.agents/hooks.json` enforces the Zero-XY guard on `.mao` edits, protects `main` from direct AI commits/merges/pushes, and runs fast post-edit checks via `.ai/hooks/`.
+- **Hooks**: `.agents/hooks.json` enforces the Zero-XY guard on `.mao` and `.mao.part` edits, protects `main` from direct AI commits/merges/pushes, and runs fast post-edit checks via `.ai/hooks/`.
 - **Branch Isolation**: Always invoke parallel subagents with `Workspace: "branch"` on dedicated `agent/<role>/<task>` branches cut from `lead/<feature>`; `lead-architect` reviews and merges via `git merge --no-ff`, then reports to the User to merge into `main`.
