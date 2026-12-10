@@ -2493,13 +2493,64 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                 .color(if s.dirty { Color::WHITE } else { pal.txt_primary }),
         );
 
-    let header = row()
+    let live_kicad_btn = el()
+        .key("btn-live-kicad")
+        .role("button")
+        .px(9.0)
+        .h(28.0)
+        .center()
+        .radius(6.0)
+        .fill(if s.live_kicad_sync { pal.badge_pass } else { pal.bg_card })
+        .border(1.0, if s.live_kicad_sync { pal.wire_gnd } else { pal.border })
+        .hover(pal.bg_card_active)
+        .cursor(Cursor::Pointer)
+        .on_press(|st: &mut StudioState| {
+            st.live_kicad_sync = !st.live_kicad_sync;
+            st.status_msg = if st.live_kicad_sync {
+                "Live KiCad Sync: ON".to_string()
+            } else {
+                "Live KiCad Sync: OFF".to_string()
+            };
+        })
+        .child(
+            text("Live KiCad")
+                .font(mono(10.5))
+                .color(if s.live_kicad_sync { Color::WHITE } else { pal.txt_muted }),
+        );
+
+    let pull_kicad_btn = el()
+        .key("btn-pull-kicad")
+        .role("button")
+        .px(9.0)
+        .h(28.0)
+        .center()
+        .radius(6.0)
+        .fill(pal.bg_card)
+        .border(1.0, pal.border)
+        .hover(pal.bg_card_active)
+        .cursor(Cursor::Pointer)
+        .on_press(|st: &mut StudioState| match st.sync_from_kicad() {
+            Ok(true) => {}
+            Ok(false) => {
+                st.status_msg = format!(
+                    "No companion KiCad schematic at {}",
+                    st.companion_kicad_sch_path().display()
+                );
+            }
+            Err(e) => {
+                st.kicad_sync_status = Some("KiCad Sync Err".to_string());
+                st.status_msg = format!("KiCad sync error: {e}");
+            }
+        })
+        .child(text("← Pull KiCad").font(mono(10.5)).color(pal.txt_muted));
+
+    let mut header = row()
         .key("header")
         .w_full()
         .h(50.0)
         .px(12.0)
         .items_center()
-        .gap(8.0)
+        .gap(6.0)
         .fill(pal.bg_panel)
         .border(1.0, pal.border)
         .child(text("J2E STUDIO").font(mono_bold(13.0)).color(pal.wire_sig))
@@ -2527,6 +2578,23 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                 ),
         )
         .child(save_btn)
+        .child(live_kicad_btn)
+        .child(pull_kicad_btn);
+    if let Some(sync_status) = &s.kicad_sync_status {
+        let is_err = sync_status.contains("Err");
+        header = header.child(
+            el()
+                .key("kicad-sync-badge")
+                .px(7.0)
+                .h(26.0)
+                .center()
+                .radius(6.0)
+                .fill(if is_err { pal.badge_fail } else { pal.bg_card_active })
+                .border(1.0, if is_err { pal.wire_pwr } else { pal.wire_gnd })
+                .child(text(sync_status.clone()).font(mono_bold(9.5))),
+        );
+    }
+    header = header
         .child(
             el().px(9.0)
                 .h(26.0)
@@ -3402,15 +3470,7 @@ fn poll(s: &mut StudioState, t: f64, _: &mut Tx) -> bool {
         return false;
     }
     s.last_poll_t = t;
-    let current_mtime = std::fs::metadata(&s.file_path)
-        .and_then(|m| m.modified())
-        .ok();
-    if current_mtime.is_some() && current_mtime != s.last_mtime {
-        s.reload_from_disk();
-        s.status_msg = format!("Auto-reloaded (#{})", s.reload_count);
-        return true;
-    }
-    false
+    s.poll_external_changes()
 }
 
 fn init_state() -> StudioState {
