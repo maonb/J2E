@@ -44,7 +44,7 @@ Run this verification checklist before declaring any feature, refactor, or 3-per
    import glob, re, sys
    pat = re.compile(r"(?:^|[\s{,])(x|y|pos|position|coords|coordinates|rotation|angle|wire_points|segments|bbox)\s*:")
    bad = []
-   for p in glob.glob("examples/**/*.mao", recursive=True):
+   for p in glob.glob("examples/**/*.mao", recursive=True) + glob.glob("examples/**/*.mao.part", recursive=True) + glob.glob("parts/**/*.mao.part", recursive=True):
        for i, line in enumerate(open(p), 1):
            if not line.lstrip().startswith("#") and pat.search(line):
                bad.append(f"{p}:{i}: {line.strip()}")

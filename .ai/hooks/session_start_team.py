@@ -31,10 +31,10 @@ def main() -> int:
     message = (
         "[J2E 3-Person AI Team Active]\n"
         f"- Local AI (`claude_worker` vLLM): {vllm_status}\n"
-        "- Roles: `lead-architect` (j2e-core, j2e-kicad) | "
-        "`layout-studio-engineer` (j2e-sch-layout, j2e-studio) | "
+        "- Roles: `lead-architect` (j2e-core, j2e-parts, j2e-kicad) | "
+        "`layout-studio-engineer` (j2e-sch-layout, j2e-studio 100% pin UX & Live KiCad Sync) | "
         "`qa-local-worker` (tests, mocks, heavy `claude_worker` local GPU batch)\n"
-        "- Invariant: Zero-XY Rule enforced on all `.mao` files.\n"
+        "- Invariants: Strict Zero-XY Rule (`.mao`/`.mao.part`), 100% Interactive Pin Visibility in Studio, Always-In-Sync Companion KiCad Project.\n"
         "- Git Flow: Subagents use isolated `agent/<role>/<task>` branches; `lead-architect` reviews & merges via `--no-ff` into `lead/<feature>` and reports to User to merge into `main` (direct commits/merges to `main` are blocked)."
     )
 

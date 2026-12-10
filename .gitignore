@@ -21,3 +21,10 @@
 .DS_Store
 Thumbs.db
 
+# J2E / KiCad transient backup & lock artifacts
+*.kicad_prl
+*-backups/
+fp-info-cache
+.j2e/http-cache/
+
+
