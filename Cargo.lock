@@ -1152,7 +1152,6 @@ dependencies = [
  "j2e-kicad",
  "j2e-sch-layout",
  "rune",
- "serde_json",
 ]
 
 [[package]]
