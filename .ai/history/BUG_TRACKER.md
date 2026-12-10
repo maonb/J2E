@@ -12,7 +12,8 @@ Single source of truth for **active** bugs discovered by any engineer/subagent *
 
 | ID | Severity | Crate / Area | Summary | Status | Reported By |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| *(none — all bugs resolved)* | | | | | |
+| `BUG-007` | `P2` | `j2e-kicad` (`src/import.rs`) | Multi-unit `PartDef.uid` takes whichever unit appears first in `.kicad_sch` instead of preferring `(unit 1)` UUID | `OPEN` | `qa-local-worker` |
+| `BUG-008` | `P3` | `j2e-parts` (`src/mao_part.rs`) | Duplicate physical `num` check is order-dependent when `shared: true` precedes a non-`shared` duplicate | `OPEN` | `qa-local-worker` |
 
 **Severity**: `P0` (Crash/Data Loss/Zero-XY Breach) · `P1` (Incorrect EDA/ERC/Layout Output) · `P2` (Edge Case/Perf/UX) · `P3` (Minor/Tech Debt)  
 **Active Status**: `OPEN` · `TRIAGED` · `IN_PROGRESS` *(delete entry once fixed & verified)*
@@ -22,6 +23,24 @@ Single source of truth for **active** bugs discovered by any engineer/subagent *
 ## Active Bug Details
 
 *(Add new active entries below using the template; DELETE the entry completely once fixed.)*
+
+### BUG-007 — Multi-unit `PartDef.uid` in `import_kicad_sch_str` depends on unit ordering
+- **Severity**: P2 | **Status**: OPEN | **Crate**: `j2e-kicad`
+- **Location**: `crates/j2e-kicad/src/import.rs:L455-L460`
+- **Discovered In**: Sprint `authentic-kicad-live-sync` / Branch `agent/qa-local/kicad-roundtrip-suite` by `qa-local-worker`
+- **Repro / Evidence**: `export.rs` assigns `part.uid` to `(unit 1)` and synthetic UUIDs to `(unit 2+)`, whereas `import.rs` keeps whichever unit appears first in `.kicad_sch`. If KiCad reorders `(unit 2)` before `(unit 1)`, `existing.uid` gets unit 2's synthetic UUID and breaks `uid` matching in `import_kicad_sch_sync`.
+- **Suggested Fix**: Prefer `placed_unit == 1`'s `uuid` when merging multi-unit placements of the same `refdes` in `import_kicad_sch_str`.
+- **Notes**:
+  - `2026-12-10`: `OPEN` — Reported by `qa-local-worker`, logged by `lead-architect`.
+
+### BUG-008 — Order-dependent `shared: true` duplicate physical `num` check in `mao_part.rs`
+- **Severity**: P3 | **Status**: OPEN | **Crate**: `j2e-parts`
+- **Location**: `crates/j2e-parts/src/mao_part.rs:L116-L119`
+- **Discovered In**: Sprint `authentic-kicad-live-sync` / Branch `agent/qa-local/kicad-roundtrip-suite` by `qa-local-worker`
+- **Repro / Evidence**: If a pin with `shared: true` is declared before a second pin with the same `num` that omits `shared: true`, `seen_nums` does not reject the second non-`shared` entry.
+- **Suggested Fix**: Record all declared `num` values in `seen_nums` and validate `shared` flags uniformly across colliding entries.
+- **Notes**:
+  - `2026-12-10`: `OPEN` — Reported by `qa-local-worker`, logged by `lead-architect`.
 
 ```markdown
 ### BUG-001 — <Short Title>
