@@ -15,6 +15,9 @@ pub enum PartsError {
     #[error("Zero-XY violation in .mao.part: forbidden coordinate/layout key '{key}'")]
     ZeroXyViolation { key: String },
 
+    #[error("Duplicate physical pin/pad number '{num}' in .mao.part (mark `shared: true` if intentional)")]
+    DuplicatePinNumber { num: String },
+
     #[error("S-expression parse error at byte {pos}: {message}")]
     SExprParse { pos: usize, message: String },
 

@@ -32,6 +32,37 @@ This log records every 3-person AI team sprint, subagent branch ownership (to pr
 
 ---
 
+## Sprint: `authentic-kicad-live-sync` — 2026-12-10
+- **Lead Branch**: `lead/authentic-kicad-live-sync` (base: `main`)
+- **Status**: `READY_FOR_USER_MERGE`
+
+### Task & Ownership Manifest (Anti-Duplication)
+| Engineer | Branch | Assigned Paths | Task Summary | Review Status |
+| :--- | :--- | :--- | :--- | :--- |
+| `lead-architect` | `lead/authentic-kicad-live-sync` | `crates/j2e-core/`, `crates/j2e-parts/`, `crates/j2e-kicad/`, `crates/j2e-cli/`, `.ai/history/` | Fix `BUG-004`..`BUG-006`; upgrade `j2e-kicad` (`KiCadExportOptions`, authentic `lib_symbols`, `1.27mm/2.54mm` grid, `(instances ...)`, `(no_connect ...)`, `sync_kicad_companion_project`, `import_kicad_sch_sync`, `serialize_mao_preserving_comments`); upgrade `j2e-cli` (`sync`, `import-kicad --sync`, `PartResolver`) (`fff9f66`) | OWNER |
+| `layout-studio-engineer` | `agent/layout-studio/live-kicad-companion` | `crates/j2e-studio/`, `crates/j2e-sch-layout/src/router.rs` | Wire Live KiCad Sync + comment-preserving save (`Ctrl+S`) + Reverse Sync (`KiCad -> .mao`) + `Live KiCad` / `← Pull KiCad` UI in `j2e-studio`; add obstacle-aware Z/trunk channel nudge in `router.rs` (`d7bba24`, `751ada9`) | MERGED (`--no-ff`) |
+| `qa-local-worker` | `agent/qa-local/kicad-roundtrip-suite` | `crates/j2e-kicad/tests/`, `crates/j2e-parts/tests/mao_part_spec_tests.rs` | Build KiCad round-trip sync tests (`mao -> kicad_sch -> human edit -> sync`), strict `1.27mm` grid audit, companion project tests, and `BUG-004`..`BUG-006` spec tests via `claude_worker` (`15561bd`) | MERGED (`--no-ff`) |
+
+### Verification Gate
+- `cargo test --workspace`: **PASS** (130 passed, 0 failed: `j2e-core` 31+10, `j2e-kicad` 11+3, `j2e-parts` 5+27, `j2e-sch-layout` 2+21+6, `j2e-studio` 14)
+- `cargo clippy --workspace --all-targets -- -D warnings`: **PASS** (0 errors, 0 warnings)
+- `j2e check` (`examples/*.mao` + `examples/mocks/valid_*.mao`): **PASS** (6/6 passed with 0 errors, 0 warnings)
+- Deterministic SVG diff (`02_buck_3v3.mao`): **PASS** (empty diff)
+- Zero-XY audit (`examples/**/*.mao`, `examples/**/*.mao.part`): **PASS** (0 violations)
+
+### Team Engineering Opinions & Constructive Proposals
+- `lead-architect`:
+  1. Cleaned `BUG-004`..`BUG-006` from `.ai/history/BUG_TRACKER.md`; logged 2 edge cases (`BUG-007` multi-unit UID ordering in `import.rs`, `BUG-008` `shared: true` duplicate `num` ordering in `mao_part.rs`) for Sprint 3 cleanup.
+  2. Bidirectional `.mao <-> kicad/` sync now keeps `# comments`, `role`, `constraints`, `lib:`, and net attrs intact across round-trips while keeping 100% of KiCad symbols/wires/labels/`no_connect` on the `1.27mm` grid.
+- `layout-studio-engineer`:
+  1. Add 5-segment horizontal clearance detours and per-edge track staggering in `router.rs` for dense 4–8 unit MCUs.
+  2. Surface a `kicad_external_update_pending` amber badge when `.kicad_sch` changes on disk while Studio has unsaved (`dirty`) edits.
+- `qa-local-worker`:
+  1. Move CLI `ERC009`/`ERC010` assertions into `crates/j2e-cli/tests/` using `env!("CARGO_BIN_EXE_j2e")` to avoid Cargo lock contention in clean CI builds.
+  2. Replace raw string replacement for `--[NET, k:v]-->` attribute preservation in `import_kicad_sch_sync` with AST `WireStatement` hop re-serialization.
+
+---
+
 ## Sprint: `parts-core-and-full-pin-ux` — 2026-12-10
 - **Lead Branch**: `lead/parts-core-and-full-pin-ux` (base: `main`)
 - **Status**: `READY_FOR_USER_MERGE`

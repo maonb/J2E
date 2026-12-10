@@ -7,6 +7,8 @@ description = "Bidirectional KiCad (.kicad_sch <-> .mao) S-expression importer a
 
 [dependencies]
 j2e-core = { path = "../j2e-core" }
+j2e-parts = { path = "../j2e-parts" }
+j2e-sch-layout = { path = "../j2e-sch-layout" }
 indexmap.workspace = true
 thiserror.workspace = true
 serde.workspace = true

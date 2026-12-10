@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 j2e-core = { path = "../j2e-core" }
+j2e-parts = { path = "../j2e-parts" }
 j2e-kicad = { path = "../j2e-kicad" }
 j2e-sch-layout = { path = "../j2e-sch-layout" }
 clap.workspace = true

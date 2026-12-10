@@ -123,6 +123,10 @@ pub struct StudioState {
     pub reload_count: usize,
     pub load_error: Option<String>,
     pub status_msg: String,
+    pub live_kicad_sync: bool,
+    pub kicad_sync_status: Option<String>,
+    pub last_kicad_mtime: Option<SystemTime>,
+    pub last_saved_mao_raw: Option<String>,
 
     // Editable circuit model + Undo/Redo
     pub doc: Option<MaoDocument>,
@@ -351,6 +355,10 @@ impl StudioState {
             reload_count: 0,
             load_error: None,
             status_msg: "Ready · Keys: [W] Wire · [M] Move · [R] Rotate · [L] Label · [P] Power · [A] Place · [Del] Delete · [X] NC".to_string(),
+            live_kicad_sync: true,
+            kicad_sync_status: None,
+            last_kicad_mtime: None,
+            last_saved_mao_raw: None,
             doc: None,
             overrides: HashMap::new(),
             undo_stack: Vec::new(),
@@ -522,6 +530,9 @@ impl StudioState {
         self.hovered_standalone_rail = None;
         self.dragging_standalone_rail = None;
         self.paste_count = 0;
+        self.kicad_sync_status = None;
+        self.last_kicad_mtime = None;
+        self.last_saved_mao_raw = None;
         self.reload_from_disk();
         self.fit_to_viewport();
         self.suggest_next_refdes();
@@ -532,6 +543,13 @@ impl StudioState {
         self.last_mtime = std::fs::metadata(&self.file_path)
             .and_then(|m| m.modified())
             .ok();
+        self.last_saved_mao_raw = std::fs::read_to_string(&self.file_path).ok();
+        let sch_path = self.companion_kicad_sch_path();
+        self.last_kicad_mtime = if sch_path.exists() {
+            std::fs::metadata(&sch_path).and_then(|m| m.modified()).ok()
+        } else {
+            None
+        };
         match j2e_core::parse_mao_file(&self.file_path) {
             Ok((doc, statements)) => {
                 let netlist = j2e_core::netlist::compile_netlist(&doc, &statements);
@@ -728,9 +746,14 @@ impl StudioState {
         let Some(doc) = &self.doc else {
             return;
         };
-        match j2e_kicad::serialize_mao(doc) {
-            Ok(yaml) => match std::fs::write(&self.file_path, yaml) {
+        let existing_disk = std::fs::read_to_string(&self.file_path).ok();
+        let existing_raw = existing_disk
+            .as_deref()
+            .or(self.last_saved_mao_raw.as_deref());
+        match j2e_kicad::serialize_mao_preserving_comments(doc, existing_raw) {
+            Ok(yaml) => match std::fs::write(&self.file_path, &yaml) {
                 Ok(_) => {
+                    self.last_saved_mao_raw = Some(yaml);
                     self.last_mtime = std::fs::metadata(&self.file_path)
                         .and_then(|m| m.modified())
                         .ok();
@@ -738,10 +761,44 @@ impl StudioState {
                     self.recompile_from_doc();
                     self.fit_to_viewport();
                     self.dirty = false;
-                    self.status_msg = format!(
-                        "Saved {} · Regenerated deterministic layout",
-                        self.file_path.display()
-                    );
+                    if self.live_kicad_sync {
+                        if let Some(netlist) = &self.netlist {
+                            let opts = j2e_kicad::KiCadExportOptions {
+                                resolved_parts: self.resolved_parts.clone(),
+                                scene: self.scene.clone(),
+                            };
+                            match j2e_kicad::sync_kicad_companion_project(
+                                &self.file_path,
+                                netlist,
+                                &opts,
+                                None,
+                            ) {
+                                Ok(res) => {
+                                    self.last_kicad_mtime = std::fs::metadata(&res.sch_path)
+                                        .and_then(|m| m.modified())
+                                        .ok();
+                                    let msg = "KiCad Synced ✓".to_string();
+                                    self.kicad_sync_status = Some(msg.clone());
+                                    self.status_msg = format!(
+                                        "Saved {} · Regenerated deterministic layout · {msg}",
+                                        self.file_path.display()
+                                    );
+                                }
+                                Err(e) => {
+                                    self.kicad_sync_status = Some("KiCad Sync Err".to_string());
+                                    self.status_msg = format!(
+                                        "Saved {} · KiCad sync error: {e}",
+                                        self.file_path.display()
+                                    );
+                                }
+                            }
+                        }
+                    } else {
+                        self.status_msg = format!(
+                            "Saved {} · Regenerated deterministic layout",
+                            self.file_path.display()
+                        );
+                    }
                 }
                 Err(e) => self.status_msg = format!("Save error: {e}"),
             },
@@ -2034,6 +2091,85 @@ impl StudioState {
         }
         None
     }
+
+    /// Path of the companion KiCad schematic: `<mao_dir>/kicad/<stem>.kicad_sch`.
+    pub fn companion_kicad_sch_path(&self) -> PathBuf {
+        let mao_dir = self
+            .file_path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let stem = self
+            .file_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .map(str::to_string)
+            .or_else(|| self.netlist.as_ref().map(|nl| nl.project.clone()))
+            .or_else(|| self.doc.as_ref().map(|d| d.project.clone()))
+            .unwrap_or_else(|| "schematic".to_string());
+        mao_dir.join("kicad").join(format!("{stem}.kicad_sch"))
+    }
+
+    /// Import edits made in the companion KiCad schematic back into the `.mao` document.
+    pub fn sync_from_kicad(&mut self) -> Result<bool, String> {
+        let sch_path = self.companion_kicad_sch_path();
+        if !sch_path.exists() {
+            return Ok(false);
+        }
+        let kicad_content = std::fs::read_to_string(&sch_path)
+            .map_err(|e| format!("Failed to read {}: {e}", sch_path.display()))?;
+        let existing_doc = self
+            .doc
+            .clone()
+            .ok_or_else(|| "No document loaded".to_string())?;
+        let merged = j2e_kicad::import_kicad_sch_sync(&existing_doc, &kicad_content)
+            .map_err(|e| format!("KiCad import failed: {e}"))?;
+        self.push_undo();
+        self.doc = Some(merged);
+        self.dirty = true;
+        self.recompile_from_doc();
+        self.sync_selected_part_form();
+        self.last_kicad_mtime = std::fs::metadata(&sch_path)
+            .and_then(|m| m.modified())
+            .ok();
+        self.kicad_sync_status = Some("Synced ← KiCad".to_string());
+        self.status_msg = format!("Synced from KiCad: {}", sch_path.display());
+        Ok(true)
+    }
+
+    /// Poll for external changes to the `.mao` file or the companion KiCad schematic.
+    pub fn poll_external_changes(&mut self) -> bool {
+        if self.dirty {
+            return false;
+        }
+        let current_mtime = std::fs::metadata(&self.file_path)
+            .and_then(|m| m.modified())
+            .ok();
+        if current_mtime.is_some() && current_mtime != self.last_mtime {
+            self.reload_from_disk();
+            self.status_msg = format!("Auto-reloaded (#{})", self.reload_count);
+            return true;
+        }
+        if self.live_kicad_sync {
+            let sch_path = self.companion_kicad_sch_path();
+            if sch_path.exists() {
+                if let Ok(mtime) = std::fs::metadata(&sch_path).and_then(|m| m.modified()) {
+                    if self.last_kicad_mtime.is_none_or(|prev| mtime > prev) {
+                        match self.sync_from_kicad() {
+                            Ok(true) => return true,
+                            Ok(false) => {}
+                            Err(e) => {
+                                self.kicad_sync_status = Some("KiCad Sync Err".to_string());
+                                self.status_msg = format!("KiCad sync error: {e}");
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        false
+    }
 }
 
 pub fn discover_sibling_mao_files(current: &Path) -> Vec<PathBuf> {
@@ -2604,5 +2740,130 @@ nets:
         assert!(!saved.contains("x:"));
         assert!(!saved.contains("y:"));
         let _ = std::fs::remove_file(&tmp_path);
+    }
+
+    #[test]
+    fn comment_preserving_save_and_live_kicad_companion_sync() {
+        let dir = std::env::temp_dir().join(format!(
+            "j2e_studio_kicad_sync_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+
+        let mao = r#"# Header comment
+mao: "0.1"
+project: "KiCadSyncTest"
+rails:
+  GND: { reference: true }
+# Parts comment
+parts:
+  R1:
+    type: "res"
+    val: "10k"
+    role: "Pull-up"
+    pins: ["1", "2"]
+constraints:
+  - type: decouple
+    target: R1
+    params:
+      max_distance: 2mm
+nets:
+  - R1.1 --> rail(GND)
+"#;
+        let mao_path = dir.join("kicadsynctest.mao");
+        std::fs::write(&mao_path, mao).expect("write temp mao");
+
+        let mut st = StudioState::load(mao_path.clone());
+        assert!(st.doc.is_some());
+        assert!(st.live_kicad_sync);
+        assert!(st.last_saved_mao_raw.as_deref().is_some_and(|raw| raw.contains("# Header comment")));
+
+        st.save_to_disk();
+
+        let kicad_dir = dir.join("kicad");
+        let sch_path = kicad_dir.join("kicadsynctest.kicad_sch");
+        assert!(sch_path.exists(), "companion .kicad_sch should exist at {sch_path:?}");
+        assert!(kicad_dir.join("kicadsynctest.kicad_pro").exists(), ".kicad_pro should exist");
+        assert!(kicad_dir.join("sym-lib-table").exists(), "sym-lib-table should exist");
+        assert!(kicad_dir.join("fp-lib-table").exists(), "fp-lib-table should exist");
+        assert_eq!(st.kicad_sync_status.as_deref(), Some("KiCad Synced ✓"));
+        assert!(st.last_kicad_mtime.is_some());
+
+        let saved = std::fs::read_to_string(&mao_path).expect("read saved mao");
+        assert!(saved.contains("# Header comment"), "header comment must be preserved");
+        assert!(saved.contains("# Parts comment"), "parts comment must be preserved");
+        assert!(!saved.contains("dx:"), "Zero-XY invariant violated: found dx");
+        assert!(!saved.contains("dy:"), "Zero-XY invariant violated: found dy");
+        assert!(!saved.contains("x:"), "Zero-XY invariant violated: found x");
+        assert!(!saved.contains("y:"), "Zero-XY invariant violated: found y");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reverse_sync_from_kicad_preserves_role_constraints_and_comments() {
+        let dir = std::env::temp_dir().join(format!(
+            "j2e_studio_kicad_reverse_sync_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+
+        let mao = r#"# Header comment
+mao: "0.1"
+project: "KiCadReverseSyncTest"
+rails:
+  GND: { reference: true }
+# Parts comment
+parts:
+  R1:
+    type: "res"
+    val: "10k"
+    role: "Pull-up"
+    pins: ["1", "2"]
+constraints:
+  - type: decouple
+    target: R1
+    params:
+      max_distance: 2mm
+nets:
+  - R1.1 --> rail(GND)
+"#;
+        let mao_path = dir.join("kicadreversesynctest.mao");
+        std::fs::write(&mao_path, mao).expect("write temp mao");
+
+        let mut st = StudioState::load(mao_path.clone());
+        st.save_to_disk();
+        assert_eq!(st.kicad_sync_status.as_deref(), Some("KiCad Synced ✓"));
+
+        let sch_path = dir.join("kicad").join("kicadreversesynctest.kicad_sch");
+        let sch = std::fs::read_to_string(&sch_path).expect("read generated kicad_sch");
+        assert!(
+            sch.contains("(property \"Value\" \"10k\""),
+            "generated .kicad_sch should contain R1 Value 10k"
+        );
+        let modified = sch.replace("(property \"Value\" \"10k\"", "(property \"Value\" \"4.7k\"");
+        assert_ne!(modified, sch, "Value edit must change the .kicad_sch");
+        std::fs::write(&sch_path, &modified).expect("write modified kicad_sch");
+
+        let synced = st.sync_from_kicad().expect("sync_from_kicad should succeed");
+        assert!(synced);
+        assert!(st.dirty);
+        assert_eq!(st.kicad_sync_status.as_deref(), Some("Synced ← KiCad"));
+
+        let doc = st.doc.as_ref().unwrap();
+        assert_eq!(doc.parts["R1"].val.as_deref(), Some("4.7k"));
+        assert_eq!(doc.parts["R1"].role.as_deref(), Some("Pull-up"));
+        assert_eq!(doc.constraints[0].target, "R1");
+
+        st.save_to_disk();
+        let saved = std::fs::read_to_string(&mao_path).expect("read saved mao");
+        assert!(saved.contains("# Header comment"), "header comment must survive round-trip");
+        assert!(saved.contains("# Parts comment"), "parts comment must survive round-trip");
+        assert!(saved.contains("4.7k"), "synced value must be persisted");
+        assert!(saved.contains("Pull-up"), "role must be preserved");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
