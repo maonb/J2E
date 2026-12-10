@@ -18,9 +18,10 @@ When a task touches multiple crates, adds a feature + tests + mocks, or requires
 - Split work cleanly by crate or by `src/` vs `tests/` + `examples/mocks/`.
 - Merge order: `j2e-core` types/APIs first → `j2e-kicad` / `j2e-sch-layout` / `j2e-studio` → `j2e-cli` → `tests/` & `examples/mocks/`.
 
-## 3. Maximizing Local GPU Throughput (`claude_worker`)
+## 3. Maximizing Local GPU Throughput & Quality (`claude_worker`)
 `claude_worker` runs free on 2x local RTX PRO 4500 GPUs (128k context, ~120 tok/s) with a 4-layer AST Quality Gate:
-- **Always use Zero-Copy**: pass `file_paths`, `context_file_paths`, `target_file_path`, and `output_file_path` (absolute paths). Never paste large files into `context_code`.
+- **Rich Zero-Copy Context (Mandatory)**: Always pass complete `context_file_paths` (absolute paths) so `claude_worker` understands the codebase deeply — include the target source file(s), related domain types/errors (`ast.rs`, `error.rs`, etc.), relevant spec (`specs/mao-v0.1.md`), and an existing test/example in the same crate. In `specification`/`instructions`, state J2E invariants (Zero-XY, Stable UID, `IndexMap` determinism, no `unwrap()` in `src/`, minimal code with no bloat) and exact edge cases. Never paste giant files into `context_code`.
 - **Always pass `verify_command`** when writing Rust code/tests (e.g., `cargo test -p j2e-core --test core_tests`) so local GPU self-healing runs automatically.
+- **Mandatory Code Review After `claude_worker` Finishes**: After `claude_worker` returns, ALWAYS review both the **Architect Audit Card** AND the generated diff/code (`git diff` or reading the changed sections) to verify logic correctness, edge cases, idiomatic Rust, zero bloat, and architectural fit. Never commit unreviewed `claude_worker` output; fix or refine any shortcomings before handoff.
 - **Parallelize**: While Cloud Lead implements core Rust logic, dispatch `claude_worker` (or `qa-local-worker`) to generate test matrices, `.mao` mock circuits, docstrings, or triage large build/test logs.
 - **Honor User Override**: Whenever the user says "dùng AI local", "dùng claude_worker", "dùng local worker", or "dùng team 3 người", route execution accordingly immediately.

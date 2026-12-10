@@ -30,7 +30,8 @@ description: Rust quality standards, ERC verification, and Architect Audit Card 
 | `j2e-studio` | `cargo check -p j2e-studio` (plus headless snap test if GPU available) |
 | Any PR / Final Handoff | `cargo test --workspace && cargo clippy --workspace --all-targets` |
 
-## 4. Fast Audit for `claude_worker` Outputs
-- Check the returned **Architect Audit Card**:
-  - `Quality Gate: PASSED` + valid AST signatures/diff + `EXIT 0` on `verify_command` → accept without wasting tokens re-reading the entire file.
-  - Warning, rollback, or failed `verify_command` → inspect the diff and fix directly.
+## 4. Mandatory Review of `claude_worker` Outputs
+- Every `claude_worker` output MUST be reviewed before committing or merging:
+  1. Check the **Architect Audit Card** (`Quality Gate: PASSED`, AST signatures/diff, `EXIT 0` on `verify_command`).
+  2. Review the actual generated code/diff (`git diff` or reading the file) for logic bugs, missing edge cases, code bloat, `unwrap()`/`todo!()`, Zero-XY violations, and idiomatic Rust quality.
+  3. Refine or fix any weak code directly before committing; reject or rewrite bloated output.

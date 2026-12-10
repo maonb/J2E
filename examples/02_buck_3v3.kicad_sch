@@ -1,0 +1,545 @@
+(kicad_sch
+  (version 20231120)
+  (generator "j2e-kicad")
+  (generator_version "0.1")
+  (uuid "0540485b-c9a8-4bdf-be7c-4efc2be5ebb0")
+  (paper "A4")
+  (title_block (title "Buck_Converter_3V3_3A"))
+  (lib_symbols
+    (symbol "power:VIN_12V"
+      (power)
+      (in_bom yes)
+      (on_board yes)
+      (symbol "VIN_12V_1_1"
+        (pin power_in line
+          (at 0 0 90)
+          (length 0)
+          (name "VIN_12V")
+          (number "1"))))
+    (symbol "power:VCC_3V3"
+      (power)
+      (in_bom yes)
+      (on_board yes)
+      (symbol "VCC_3V3_1_1"
+        (pin power_in line
+          (at 0 0 90)
+          (length 0)
+          (name "VCC_3V3")
+          (number "1"))))
+    (symbol "power:GND"
+      (power)
+      (in_bom yes)
+      (on_board yes)
+      (symbol "GND_1_1"
+        (pin power_in line
+          (at 0 0 90)
+          (length 0)
+          (name "GND")
+          (number "1"))))
+    (symbol "J2E:U1"
+      (in_bom yes)
+      (on_board yes)
+      (symbol "U1_0_1"
+        (rectangle
+          (start -5.08 6.35)
+          (end 5.08 -6.35)
+          (stroke (width 0.254) (type default))
+          (fill (type background))))
+      (symbol "U1_1_1"
+        (pin passive line
+          (at -7.62 3.81 0)
+          (length 2.54)
+          (name "VIN" (effects (font (size 1.27 1.27))))
+          (number "1" (effects (font (size 1.27 1.27)))))
+        (pin passive line
+          (at -7.62 1.27 0)
+          (length 2.54)
+          (name "PH" (effects (font (size 1.27 1.27))))
+          (number "2" (effects (font (size 1.27 1.27)))))
+        (pin passive line
+          (at -7.62 -1.27 0)
+          (length 2.54)
+          (name "GND" (effects (font (size 1.27 1.27))))
+          (number "3" (effects (font (size 1.27 1.27)))))
+        (pin passive line
+          (at -7.62 -3.81 0)
+          (length 2.54)
+          (name "VSENSE" (effects (font (size 1.27 1.27))))
+          (number "4" (effects (font (size 1.27 1.27)))))
+        (pin passive line
+          (at 7.62 3.81 180)
+          (length 2.54)
+          (name "ENA" (effects (font (size 1.27 1.27))))
+          (number "5" (effects (font (size 1.27 1.27)))))
+        (pin passive line
+          (at 7.62 1.27 180)
+          (length 2.54)
+          (name "COMP" (effects (font (size 1.27 1.27))))
+          (number "6" (effects (font (size 1.27 1.27)))))
+        (pin passive line
+          (at 7.62 -1.27 180)
+          (length 2.54)
+          (name "BOOT" (effects (font (size 1.27 1.27))))
+          (number "7" (effects (font (size 1.27 1.27)))))
+        (pin passive line
+          (at 7.62 -3.81 180)
+          (length 2.54)
+          (name "SS" (effects (font (size 1.27 1.27))))
+          (number "8" (effects (font (size 1.27 1.27)))))))
+    (symbol "J2E:L1"
+      (in_bom yes)
+      (on_board yes)
+      (symbol "L1_0_1"
+        (rectangle
+          (start -5.08 2.54)
+          (end 5.08 -2.54)
+          (stroke (width 0.254) (type default))
+          (fill (type background))))
+      (symbol "L1_1_1"
+        (pin passive line
+          (at -7.62 0 0)
+          (length 2.54)
+          (name "1" (effects (font (size 1.27 1.27))))
+          (number "1" (effects (font (size 1.27 1.27)))))
+        (pin passive line
+          (at 7.62 0 180)
+          (length 2.54)
+          (name "2" (effects (font (size 1.27 1.27))))
+          (number "2" (effects (font (size 1.27 1.27)))))))
+    (symbol "J2E:D1"
+      (in_bom yes)
+      (on_board yes)
+      (symbol "D1_0_1"
+        (rectangle
+          (start -5.08 2.54)
+          (end 5.08 -2.54)
+          (stroke (width 0.254) (type default))
+          (fill (type background))))
+      (symbol "D1_1_1"
+        (pin passive line
+          (at -7.62 0 0)
+          (length 2.54)
+          (name "A" (effects (font (size 1.27 1.27))))
+          (number "1" (effects (font (size 1.27 1.27)))))
+        (pin passive line
+          (at 7.62 0 180)
+          (length 2.54)
+          (name "K" (effects (font (size 1.27 1.27))))
+          (number "2" (effects (font (size 1.27 1.27)))))))
+    (symbol "J2E:C1"
+      (in_bom yes)
+      (on_board yes)
+      (symbol "C1_0_1"
+        (rectangle
+          (start -5.08 2.54)
+          (end 5.08 -2.54)
+          (stroke (width 0.254) (type default))
+          (fill (type background))))
+      (symbol "C1_1_1"
+        (pin passive line
+          (at -7.62 0 0)
+          (length 2.54)
+          (name "1" (effects (font (size 1.27 1.27))))
+          (number "1" (effects (font (size 1.27 1.27)))))
+        (pin passive line
+          (at 7.62 0 180)
+          (length 2.54)
+          (name "2" (effects (font (size 1.27 1.27))))
+          (number "2" (effects (font (size 1.27 1.27)))))))
+    (symbol "J2E:C2"
+      (in_bom yes)
+      (on_board yes)
+      (symbol "C2_0_1"
+        (rectangle
+          (start -5.08 2.54)
+          (end 5.08 -2.54)
+          (stroke (width 0.254) (type default))
+          (fill (type background))))
+      (symbol "C2_1_1"
+        (pin passive line
+          (at -7.62 0 0)
+          (length 2.54)
+          (name "1" (effects (font (size 1.27 1.27))))
+          (number "1" (effects (font (size 1.27 1.27)))))
+        (pin passive line
+          (at 7.62 0 180)
+          (length 2.54)
+          (name "2" (effects (font (size 1.27 1.27))))
+          (number "2" (effects (font (size 1.27 1.27)))))))
+    (symbol "J2E:R1"
+      (in_bom yes)
+      (on_board yes)
+      (symbol "R1_0_1"
+        (rectangle
+          (start -5.08 2.54)
+          (end 5.08 -2.54)
+          (stroke (width 0.254) (type default))
+          (fill (type background))))
+      (symbol "R1_1_1"
+        (pin passive line
+          (at -7.62 0 0)
+          (length 2.54)
+          (name "1" (effects (font (size 1.27 1.27))))
+          (number "1" (effects (font (size 1.27 1.27)))))
+        (pin passive line
+          (at 7.62 0 180)
+          (length 2.54)
+          (name "2" (effects (font (size 1.27 1.27))))
+          (number "2" (effects (font (size 1.27 1.27)))))))
+    (symbol "J2E:R2"
+      (in_bom yes)
+      (on_board yes)
+      (symbol "R2_0_1"
+        (rectangle
+          (start -5.08 2.54)
+          (end 5.08 -2.54)
+          (stroke (width 0.254) (type default))
+          (fill (type background))))
+      (symbol "R2_1_1"
+        (pin passive line
+          (at -7.62 0 0)
+          (length 2.54)
+          (name "1" (effects (font (size 1.27 1.27))))
+          (number "1" (effects (font (size 1.27 1.27)))))
+        (pin passive line
+          (at 7.62 0 180)
+          (length 2.54)
+          (name "2" (effects (font (size 1.27 1.27))))
+          (number "2" (effects (font (size 1.27 1.27)))))))
+    (symbol "J2E:R3"
+      (in_bom yes)
+      (on_board yes)
+      (symbol "R3_0_1"
+        (rectangle
+          (start -5.08 2.54)
+          (end 5.08 -2.54)
+          (stroke (width 0.254) (type default))
+          (fill (type background))))
+      (symbol "R3_1_1"
+        (pin passive line
+          (at -7.62 0 0)
+          (length 2.54)
+          (name "1" (effects (font (size 1.27 1.27))))
+          (number "1" (effects (font (size 1.27 1.27)))))
+        (pin passive line
+          (at 7.62 0 180)
+          (length 2.54)
+          (name "2" (effects (font (size 1.27 1.27))))
+          (number "2" (effects (font (size 1.27 1.27))))))))
+  (symbol
+    (lib_id "J2E:U1")
+    (at 50.80 45.72 0)
+    (unit 1)
+    (in_bom yes)
+    (on_board yes)
+    (uuid "e9bfde99-6a52-4845-9ab7-7443dfdfee90")
+    (property "Reference" "U1"
+      (at 50.80 35.56 0))
+    (property "Value" "U1"
+      (at 50.80 55.88 0))
+    (property "Footprint" "SOIC-8"
+      (at 50.80 45.72 0)))
+  (wire
+    (pts (xy 43.18 41.91) (xy 38.10 41.91))
+    (stroke (width 0) (type default))
+    (uuid "ea9db6ac-b411-41af-aeee-99b06f858246"))
+  (symbol
+    (lib_id "power:VIN_12V")
+    (at 38.10 41.91 0)
+    (unit 1)
+    (in_bom yes)
+    (on_board yes)
+    (uuid "7bf390a3-26e1-4feb-bb5b-6a6f21047c22")
+    (property "Reference" "#PWR001"
+      (at 38.10 39.37 0))
+    (property "Value" "VIN_12V"
+      (at 38.10 44.45 0)))
+  (wire
+    (pts (xy 43.18 44.45) (xy 38.10 44.45))
+    (stroke (width 0) (type default))
+    (uuid "8297c6fc-6723-42d1-bfc7-299892286bf8"))
+  (label "SW_NODE"
+    (at 38.10 44.45 180)
+    (effects (font (size 1.27 1.27)))
+    (uuid "5342a4c6-3de3-43b2-8a69-6af462d9f88c"))
+  (wire
+    (pts (xy 43.18 46.99) (xy 38.10 46.99))
+    (stroke (width 0) (type default))
+    (uuid "b6c23a02-03c4-4436-a021-be07a3a2eafb"))
+  (symbol
+    (lib_id "power:GND")
+    (at 38.10 46.99 0)
+    (unit 1)
+    (in_bom yes)
+    (on_board yes)
+    (uuid "88b428a6-f27f-4577-9983-bd49b0f44131")
+    (property "Reference" "#PWR002"
+      (at 38.10 44.45 0))
+    (property "Value" "GND"
+      (at 38.10 49.53 0)))
+  (symbol
+    (lib_id "J2E:L1")
+    (at 101.60 45.72 0)
+    (unit 1)
+    (in_bom yes)
+    (on_board yes)
+    (uuid "7ccb9d3f-7cc8-40f1-883a-9aab8349d83a")
+    (property "Reference" "L1"
+      (at 101.60 35.56 0))
+    (property "Value" "4.7uH"
+      (at 101.60 55.88 0))
+    (property "Footprint" "SMD_6x6"
+      (at 101.60 45.72 0)))
+  (wire
+    (pts (xy 93.98 45.72) (xy 88.90 45.72))
+    (stroke (width 0) (type default))
+    (uuid "bc4268cd-10c9-4b45-9047-a18aea6a87b0"))
+  (label "SW_NODE"
+    (at 88.90 45.72 180)
+    (effects (font (size 1.27 1.27)))
+    (uuid "fb6f68a7-2bae-4446-9fb9-a7270dff90a1"))
+  (wire
+    (pts (xy 109.22 45.72) (xy 114.30 45.72))
+    (stroke (width 0) (type default))
+    (uuid "4554ba88-8b93-4ddf-9058-3f49e3384cf4"))
+  (symbol
+    (lib_id "power:VCC_3V3")
+    (at 114.30 45.72 0)
+    (unit 1)
+    (in_bom yes)
+    (on_board yes)
+    (uuid "96645501-c878-487b-8d7a-fbaaec44d2dc")
+    (property "Reference" "#PWR003"
+      (at 114.30 43.18 0))
+    (property "Value" "VCC_3V3"
+      (at 114.30 48.26 0)))
+  (symbol
+    (lib_id "J2E:D1")
+    (at 152.40 45.72 0)
+    (unit 1)
+    (in_bom yes)
+    (on_board yes)
+    (uuid "7932432f-315b-41f2-b98e-0bd82b29d481")
+    (property "Reference" "D1"
+      (at 152.40 35.56 0))
+    (property "Value" "B340A"
+      (at 152.40 55.88 0))
+    (property "Footprint" "SMA"
+      (at 152.40 45.72 0)))
+  (wire
+    (pts (xy 144.78 45.72) (xy 139.70 45.72))
+    (stroke (width 0) (type default))
+    (uuid "cea9e748-31f8-4d8f-be2d-cdbf1f3d66f9"))
+  (symbol
+    (lib_id "power:GND")
+    (at 139.70 45.72 0)
+    (unit 1)
+    (in_bom yes)
+    (on_board yes)
+    (uuid "253f66b9-331f-4324-8ca6-807e3da7b7c3")
+    (property "Reference" "#PWR004"
+      (at 139.70 43.18 0))
+    (property "Value" "GND"
+      (at 139.70 48.26 0)))
+  (wire
+    (pts (xy 160.02 45.72) (xy 165.10 45.72))
+    (stroke (width 0) (type default))
+    (uuid "d44703d2-dda4-42bd-9365-4c3c9bf84758"))
+  (label "SW_NODE"
+    (at 165.10 45.72 0)
+    (effects (font (size 1.27 1.27)))
+    (uuid "57264a8d-09ad-43cd-8b95-f226fd437644"))
+  (symbol
+    (lib_id "J2E:C1")
+    (at 203.20 45.72 0)
+    (unit 1)
+    (in_bom yes)
+    (on_board yes)
+    (uuid "9d8a3f17-9d6d-4f6f-89c7-bd76d51a1556")
+    (property "Reference" "C1"
+      (at 203.20 35.56 0))
+    (property "Value" "10uF"
+      (at 203.20 55.88 0))
+    (property "Footprint" "0805"
+      (at 203.20 45.72 0)))
+  (wire
+    (pts (xy 195.58 45.72) (xy 190.50 45.72))
+    (stroke (width 0) (type default))
+    (uuid "ac654eca-faf7-4664-94b6-cde23573e0ec"))
+  (symbol
+    (lib_id "power:VIN_12V")
+    (at 190.50 45.72 0)
+    (unit 1)
+    (in_bom yes)
+    (on_board yes)
+    (uuid "2acac29d-ead1-42e0-9850-013c5dd13e4f")
+    (property "Reference" "#PWR005"
+      (at 190.50 43.18 0))
+    (property "Value" "VIN_12V"
+      (at 190.50 48.26 0)))
+  (wire
+    (pts (xy 210.82 45.72) (xy 215.90 45.72))
+    (stroke (width 0) (type default))
+    (uuid "3e00a727-7fc2-4f2b-9b25-91ce0e87ee44"))
+  (symbol
+    (lib_id "power:GND")
+    (at 215.90 45.72 0)
+    (unit 1)
+    (in_bom yes)
+    (on_board yes)
+    (uuid "f8cc4b33-d878-4ae6-ac1b-3ac5ba66ceb7")
+    (property "Reference" "#PWR006"
+      (at 215.90 43.18 0))
+    (property "Value" "GND"
+      (at 215.90 48.26 0)))
+  (symbol
+    (lib_id "J2E:C2")
+    (at 50.80 91.44 0)
+    (unit 1)
+    (in_bom yes)
+    (on_board yes)
+    (uuid "0eebb31e-2af6-4551-b315-f0ac4c8c0414")
+    (property "Reference" "C2"
+      (at 50.80 81.28 0))
+    (property "Value" "22uF"
+      (at 50.80 101.60 0))
+    (property "Footprint" "0805"
+      (at 50.80 91.44 0)))
+  (wire
+    (pts (xy 43.18 91.44) (xy 38.10 91.44))
+    (stroke (width 0) (type default))
+    (uuid "d5833187-ce97-4443-945f-118d4c3bd1e6"))
+  (symbol
+    (lib_id "power:VCC_3V3")
+    (at 38.10 91.44 0)
+    (unit 1)
+    (in_bom yes)
+    (on_board yes)
+    (uuid "d112e1c5-2a1b-4000-a19f-6acc37ff41d8")
+    (property "Reference" "#PWR007"
+      (at 38.10 88.90 0))
+    (property "Value" "VCC_3V3"
+      (at 38.10 93.98 0)))
+  (wire
+    (pts (xy 58.42 91.44) (xy 63.50 91.44))
+    (stroke (width 0) (type default))
+    (uuid "0380462a-7d31-47e6-bf6a-71478656635b"))
+  (symbol
+    (lib_id "power:GND")
+    (at 63.50 91.44 0)
+    (unit 1)
+    (in_bom yes)
+    (on_board yes)
+    (uuid "68370461-0cbc-46d8-8b85-7769afad93b7")
+    (property "Reference" "#PWR008"
+      (at 63.50 88.90 0))
+    (property "Value" "GND"
+      (at 63.50 93.98 0)))
+  (symbol
+    (lib_id "J2E:R1")
+    (at 101.60 91.44 0)
+    (unit 1)
+    (in_bom yes)
+    (on_board yes)
+    (uuid "423853de-cefa-4b79-97fa-411f6331543a")
+    (property "Reference" "R1"
+      (at 101.60 81.28 0))
+    (property "Value" "10k"
+      (at 101.60 101.60 0))
+    (property "Footprint" "0402"
+      (at 101.60 91.44 0)))
+  (wire
+    (pts (xy 93.98 91.44) (xy 88.90 91.44))
+    (stroke (width 0) (type default))
+    (uuid "ecc26e7f-2993-48f7-b4d1-89820c64bfbf"))
+  (symbol
+    (lib_id "power:VCC_3V3")
+    (at 88.90 91.44 0)
+    (unit 1)
+    (in_bom yes)
+    (on_board yes)
+    (uuid "138e910e-91ec-4ebd-96fd-e7b97873c91c")
+    (property "Reference" "#PWR009"
+      (at 88.90 88.90 0))
+    (property "Value" "VCC_3V3"
+      (at 88.90 93.98 0)))
+  (wire
+    (pts (xy 109.22 91.44) (xy 114.30 91.44))
+    (stroke (width 0) (type default))
+    (uuid "0189dbcf-a18d-49b9-a7f0-65c505e5de54"))
+  (label "NET_001"
+    (at 114.30 91.44 0)
+    (effects (font (size 1.27 1.27)))
+    (uuid "63ed896a-7860-4240-96e6-cea206563bfb"))
+  (symbol
+    (lib_id "J2E:R2")
+    (at 152.40 91.44 0)
+    (unit 1)
+    (in_bom yes)
+    (on_board yes)
+    (uuid "d4d25eae-e5af-4f8f-99bb-e8298accde62")
+    (property "Reference" "R2"
+      (at 152.40 81.28 0))
+    (property "Value" "3.16k"
+      (at 152.40 101.60 0))
+    (property "Footprint" "0402"
+      (at 152.40 91.44 0)))
+  (wire
+    (pts (xy 144.78 91.44) (xy 139.70 91.44))
+    (stroke (width 0) (type default))
+    (uuid "a1001229-6f95-4dec-a51b-79324263ce4c"))
+  (label "NET_001"
+    (at 139.70 91.44 180)
+    (effects (font (size 1.27 1.27)))
+    (uuid "19e56b89-b3c4-4785-beac-044c66cd3170"))
+  (wire
+    (pts (xy 160.02 91.44) (xy 165.10 91.44))
+    (stroke (width 0) (type default))
+    (uuid "df7c4daf-77ec-4863-bb8a-cb78b4e8857d"))
+  (symbol
+    (lib_id "power:GND")
+    (at 165.10 91.44 0)
+    (unit 1)
+    (in_bom yes)
+    (on_board yes)
+    (uuid "48951e2a-19bb-4de5-a131-5f535449cb55")
+    (property "Reference" "#PWR010"
+      (at 165.10 88.90 0))
+    (property "Value" "GND"
+      (at 165.10 93.98 0)))
+  (symbol
+    (lib_id "J2E:R3")
+    (at 203.20 91.44 0)
+    (unit 1)
+    (in_bom yes)
+    (on_board yes)
+    (uuid "c94ce4c8-fbd9-4600-a79a-d8211332482a")
+    (property "Reference" "R3"
+      (at 203.20 81.28 0))
+    (property "Value" "3.16k"
+      (at 203.20 101.60 0))
+    (property "Footprint" "0402"
+      (at 203.20 91.44 0)))
+  (wire
+    (pts (xy 195.58 91.44) (xy 190.50 91.44))
+    (stroke (width 0) (type default))
+    (uuid "f49a7bdc-e674-4f20-b9fa-802d5c01a982"))
+  (label "NET_001"
+    (at 190.50 91.44 180)
+    (effects (font (size 1.27 1.27)))
+    (uuid "e3de9c81-08e3-4b8f-84ea-a75db027058c"))
+  (wire
+    (pts (xy 210.82 91.44) (xy 215.90 91.44))
+    (stroke (width 0) (type default))
+    (uuid "bdd99e52-a454-4a3f-8ca7-0799e689c6f0"))
+  (symbol
+    (lib_id "power:GND")
+    (at 215.90 91.44 0)
+    (unit 1)
+    (in_bom yes)
+    (on_board yes)
+    (uuid "3759e37d-c6b2-4310-b296-1cf746c95657")
+    (property "Reference" "#PWR011"
+      (at 215.90 88.90 0))
+    (property "Value" "GND"
+      (at 215.90 93.98 0))))
