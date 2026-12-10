@@ -336,3 +336,258 @@ fn test_empty_netlist_safety() {
     assert!(svg.starts_with("<svg"));
     assert!(svg.ends_with("</svg>\n"));
 }
+
+fn sample_36_pin_mcu_mao() -> String {
+    let mut pins: Vec<String> = vec![
+        "VDD1".into(),
+        "VDD2".into(),
+        "GND1".into(),
+        "GND2".into(),
+        "CLK".into(),
+        "NRST".into(),
+    ];
+    for i in 0..30 {
+        pins.push(format!("PA{i}"));
+    }
+    let pins_yaml = pins
+        .iter()
+        .map(|p| format!("\"{p}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        r#"mao: "0.1"
+project: "MCU_36_Test"
+
+rails:
+  VCC_3V3: {{ voltage: "3.3V" }}
+  GND: {{ reference: true }}
+
+parts:
+  U1:
+    type: "ic"
+    role: "MCU"
+    pins: [{pins_yaml}]
+    no_connect: ["PA5", "PA6"]
+  R1:
+    type: "res"
+    val: "10k"
+    pins: ["1", "2"]
+
+nets:
+  - rail(VCC_3V3) --> U1.VDD1
+  - U1.GND1 --> rail(GND)
+  - U1.PA0 --> R1.1
+  - R1.2 --> rail(GND)
+"#
+    )
+}
+
+#[test]
+fn test_layout_options_default_shows_100_percent_pins() {
+    let opts = j2e_sch_layout::LayoutOptions::default();
+    assert!(!opts.fold_unconnected_pins);
+    assert!(opts.split_multi_unit);
+
+    let netlist = j2e_core::compile_mao_str(&sample_36_pin_mcu_mao()).expect("compile 36-pin");
+    let scene = layout_schematic(&netlist);
+
+    let u1_pins: Vec<_> = scene
+        .symbols
+        .iter()
+        .filter(|s| s.refdes == "U1")
+        .flat_map(|s| s.pins.iter())
+        .collect();
+    assert_eq!(u1_pins.len(), 36, "100% of 36 pins must be visible by default");
+
+    let pa5 = u1_pins.iter().find(|p| p.name == "PA5").expect("PA5");
+    assert!(pa5.is_no_connect && !pa5.connected);
+    let pa6 = u1_pins.iter().find(|p| p.name == "PA6").expect("PA6");
+    assert!(pa6.is_no_connect && !pa6.connected);
+    let pa0 = u1_pins.iter().find(|p| p.name == "PA0").expect("PA0");
+    assert!(pa0.connected);
+    let pa1 = u1_pins.iter().find(|p| p.name == "PA1").expect("PA1");
+    assert!(!pa1.connected && !pa1.is_no_connect);
+}
+
+#[test]
+fn test_fold_unconnected_pins_opt_in_folds_unused() {
+    let netlist = j2e_core::compile_mao_str(&sample_36_pin_mcu_mao()).expect("compile 36-pin");
+    let opts = j2e_sch_layout::LayoutOptions {
+        fold_unconnected_pins: true,
+        split_multi_unit: true,
+        resolved_parts: std::collections::HashMap::new(),
+    };
+    let scene = j2e_sch_layout::layout_schematic_with_options(
+        &netlist,
+        &std::collections::HashMap::new(),
+        &opts,
+    );
+    let u1_syms: Vec<_> = scene.symbols.iter().filter(|s| s.refdes == "U1").collect();
+    let u1_pins: Vec<_> = u1_syms.iter().flat_map(|s| s.pins.iter()).collect();
+    assert_eq!(u1_pins.len(), 5);
+    assert!(u1_syms[0]
+        .role
+        .as_deref()
+        .is_some_and(|r| r.contains("unused")));
+}
+
+#[test]
+fn test_auto_bank_splits_large_ic_deterministically_with_no_overlap() {
+    let netlist = j2e_core::compile_mao_str(&sample_36_pin_mcu_mao()).expect("compile 36-pin");
+    let scene1 = layout_schematic(&netlist);
+    let scene2 = layout_schematic(&netlist);
+
+    let u1_syms: Vec<_> = scene1.symbols.iter().filter(|s| s.refdes == "U1").collect();
+    assert!(u1_syms.len() >= 2);
+    assert_eq!(u1_syms[0].unit_id.as_deref(), Some("U1A"));
+    assert_eq!(u1_syms[0].unit_title.as_deref(), Some("Power & System"));
+    assert_eq!(u1_syms[1].unit_id.as_deref(), Some("U1B"));
+    assert_eq!(u1_syms[1].unit_title.as_deref(), Some("Bank 1"));
+    for sym in &u1_syms {
+        assert!(sym.pins.len() <= 24);
+    }
+
+    assert_no_overlap(&scene1);
+    assert_orthogonal_wires(&scene1);
+    assert_eq!(render_svg(&scene1), render_svg(&scene2));
+}
+
+#[test]
+fn test_resolved_multi_unit_part_emits_units_with_numbers_and_independent_overrides() {
+    let mao = r#"mao: "0.1"
+project: "MultiUnit_Test"
+rails:
+  VCC_3V3: { voltage: "3.3V" }
+  GND: { reference: true }
+parts:
+  U1:
+    type: "ic"
+    no_connect: ["PA2"]
+  R1:
+    type: "res"
+    val: "1k"
+    pins: ["1", "2"]
+nets:
+  - rail(VCC_3V3) --> U1.VCC
+  - U1.GND --> rail(GND)
+  - U1.PA0 --> R1.1
+  - U1.PA1 --> R1.2
+"#;
+    let netlist = j2e_core::compile_mao_str(mao).expect("compile");
+    let resolved = j2e_parts::ResolvedPart {
+        canonical_uri: "local:test_mcu".into(),
+        kicad_lib_id: "Test:MCU".into(),
+        mpn: None,
+        lcsc: None,
+        datasheet: None,
+        default_footprint: None,
+        unit_count: 2,
+        pins: vec![
+            j2e_parts::ResolvedPin {
+                number: "1".into(),
+                name: "VCC".into(),
+                alt_names: vec![],
+                elec_type: j2e_parts::PinElecType::PowerIn,
+                unit: 1,
+                unit_title: Some("Power & IO".into()),
+                swap_group: None,
+                preferred_side: None,
+            },
+            j2e_parts::ResolvedPin {
+                number: "2".into(),
+                name: "GND".into(),
+                alt_names: vec![],
+                elec_type: j2e_parts::PinElecType::PowerIn,
+                unit: 1,
+                unit_title: Some("Power & IO".into()),
+                swap_group: None,
+                preferred_side: None,
+            },
+            j2e_parts::ResolvedPin {
+                number: "3".into(),
+                name: "PA0".into(),
+                alt_names: vec![],
+                elec_type: j2e_parts::PinElecType::Bidirectional,
+                unit: 1,
+                unit_title: Some("Power & IO".into()),
+                swap_group: None,
+                preferred_side: None,
+            },
+            j2e_parts::ResolvedPin {
+                number: "4".into(),
+                name: "PA1".into(),
+                alt_names: vec![],
+                elec_type: j2e_parts::PinElecType::Bidirectional,
+                unit: 2,
+                unit_title: Some("ADC".into()),
+                swap_group: None,
+                preferred_side: None,
+            },
+            j2e_parts::ResolvedPin {
+                number: "5".into(),
+                name: "PA2".into(),
+                alt_names: vec![],
+                elec_type: j2e_parts::PinElecType::Bidirectional,
+                unit: 2,
+                unit_title: Some("ADC".into()),
+                swap_group: None,
+                preferred_side: None,
+            },
+            j2e_parts::ResolvedPin {
+                number: "6".into(),
+                name: "PA3".into(),
+                alt_names: vec![],
+                elec_type: j2e_parts::PinElecType::Bidirectional,
+                unit: 2,
+                unit_title: Some("ADC".into()),
+                swap_group: None,
+                preferred_side: None,
+            },
+        ],
+        raw_kicad_symbol_sexpr: None,
+        footprint_geom: None,
+    };
+
+    let mut resolved_parts = std::collections::HashMap::new();
+    resolved_parts.insert("U1".to_string(), resolved);
+    let opts = j2e_sch_layout::LayoutOptions {
+        fold_unconnected_pins: false,
+        split_multi_unit: true,
+        resolved_parts,
+    };
+
+    let base = j2e_sch_layout::layout_schematic_with_options(
+        &netlist,
+        &std::collections::HashMap::new(),
+        &opts,
+    );
+    let u1a = base.symbols.iter().find(|s| s.unit_id.as_deref() == Some("U1A")).expect("U1A");
+    let u1b = base.symbols.iter().find(|s| s.unit_id.as_deref() == Some("U1B")).expect("U1B");
+    assert_eq!(u1a.unit_title.as_deref(), Some("Power & IO"));
+    assert_eq!(u1b.unit_title.as_deref(), Some("ADC"));
+    assert_eq!(u1a.pins.iter().find(|p| p.name == "VCC").unwrap().number.as_deref(), Some("1"));
+    assert!(u1b.pins.iter().find(|p| p.name == "PA2").unwrap().is_no_connect);
+    assert!(!u1b.pins.iter().find(|p| p.name == "PA3").unwrap().connected);
+
+    let mut overrides = std::collections::HashMap::new();
+    overrides.insert(
+        "U1B".to_string(),
+        j2e_sch_layout::scene::PartPlacementOverride {
+            dx: 48.0,
+            dy: 24.0,
+            rotation_steps: 1,
+        },
+    );
+    let moved = j2e_sch_layout::layout_schematic_with_options(&netlist, &overrides, &opts);
+    let m_u1a = moved.symbols.iter().find(|s| s.unit_id.as_deref() == Some("U1A")).expect("U1A");
+    let m_u1b = moved.symbols.iter().find(|s| s.unit_id.as_deref() == Some("U1B")).expect("U1B");
+    assert!((m_u1a.bounds.x - u1a.bounds.x).abs() < 1e-6);
+    assert!((m_u1b.bounds.center().x - (u1b.bounds.center().x + 48.0)).abs() < 1e-6);
+    assert_orthogonal_wires(&moved);
+
+    let svg = render_svg(&base);
+    assert!(svg.contains("U1A"));
+    assert!(svg.contains("U1B"));
+    assert!(svg.contains("pin-free"));
+    assert!(svg.contains("pin-nc"));
+}

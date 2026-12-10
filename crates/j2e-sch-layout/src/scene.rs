@@ -79,6 +79,12 @@ pub enum PinSide {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlacedPin {
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<String>,
+    #[serde(default)]
+    pub connected: bool,
+    #[serde(default)]
+    pub is_no_connect: bool,
     pub side: PinSide,
     pub body_pt: Point,
     pub tip_pt: Point,
@@ -88,12 +94,26 @@ pub struct PlacedPin {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlacedSymbol {
     pub refdes: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit_title: Option<String>,
     pub value: Option<String>,
     pub role: Option<String>,
     pub kind: SymbolKind,
     pub orientation: Orientation,
     pub bounds: Rect,
     pub pins: Vec<PlacedPin>,
+}
+
+impl PlacedSymbol {
+    pub fn display_refdes(&self) -> &str {
+        self.unit_id.as_deref().unwrap_or(&self.refdes)
+    }
+
+    pub fn override_key(&self) -> &str {
+        self.unit_id.as_deref().unwrap_or(&self.refdes)
+    }
 }
 
 /// An orthogonal wire polyline belonging to a net.

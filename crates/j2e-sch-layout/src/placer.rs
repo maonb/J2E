@@ -4,7 +4,7 @@ use indexmap::IndexMap;
 use j2e_core::netlist::{Netlist, PinRef};
 
 use crate::scene::{PinSide, PlacedSymbol, SymbolKind};
-use crate::symbol::{build_symbol_template, infer_symbol_kind, SymbolTemplate, PIN_LEN};
+use crate::symbol::{build_symbol_templates, infer_symbol_kind, SymbolTemplate, PIN_LEN};
 
 const MARGIN_X: f64 = 80.0;
 const MARGIN_Y: f64 = 88.0;
@@ -15,6 +15,16 @@ const CHANNEL_Y: f64 = 64.0;
 pub fn place_symbols(
     netlist: &Netlist,
     pin_rail_map: &HashMap<PinRef, (String, bool)>,
+) -> Vec<PlacedSymbol> {
+    place_symbols_with_options(netlist, pin_rail_map, &crate::LayoutOptions::default())
+}
+
+/// Compute non-overlapping, signal-flow-ordered symbol placements for a `Netlist`
+/// with configurable layout options.
+pub fn place_symbols_with_options(
+    netlist: &Netlist,
+    pin_rail_map: &HashMap<PinRef, (String, bool)>,
+    options: &crate::LayoutOptions,
 ) -> Vec<PlacedSymbol> {
     if netlist.parts.is_empty() {
         return Vec::new();
@@ -162,16 +172,21 @@ pub fn place_symbols(
     let mut templates: IndexMap<String, SymbolTemplate> = IndexMap::new();
     for (refdes, part) in &netlist.parts {
         let hints = all_pin_hints.get(refdes).unwrap_or(&empty_hints);
-        let tmpl = build_symbol_template(refdes, part, netlist, pin_rail_map, hints);
-        templates.insert(refdes.clone(), tmpl);
+        let resolved = options.resolved_parts.get(refdes);
+        let tmpls = build_symbol_templates(refdes, part, netlist, pin_rail_map, hints, resolved, options);
+        for tmpl in tmpls {
+            let key = tmpl.override_key().to_string();
+            templates.insert(key, tmpl);
+        }
     }
 
     // 4. Group parts by column rank.
     let max_rank = rank.values().copied().max().unwrap_or(0);
     let mut columns: Vec<Vec<String>> = vec![Vec::new(); max_rank + 1];
-    for refdes in templates.keys() {
-        let r = rank[refdes];
-        columns[r].push(refdes.clone());
+    for key in templates.keys() {
+        let tmpl = &templates[key];
+        let r = rank[&tmpl.refdes];
+        columns[r].push(key.clone());
     }
 
     // Sort within each column: ICs/Connectors first, then horizontal passives, then vertical passives,
@@ -179,17 +194,28 @@ pub fn place_symbols(
     let mut row_index: HashMap<String, f64> = HashMap::new();
     for (col_idx, col) in columns.iter_mut().enumerate() {
         if col_idx == 0 {
-            col.sort_by_key(|r| match templates[r].kind {
-                SymbolKind::Connector => 0,
-                SymbolKind::IcBox => 1,
-                _ => 2,
+            col.sort_by(|a, b| {
+                let kind_rank_a = match templates[a].kind {
+                    SymbolKind::Connector => 0,
+                    SymbolKind::IcBox => 1,
+                    _ => 2,
+                };
+                let kind_rank_b = match templates[b].kind {
+                    SymbolKind::Connector => 0,
+                    SymbolKind::IcBox => 1,
+                    _ => 2,
+                };
+                (kind_rank_a, &templates[a].refdes, a.as_str())
+                    .cmp(&(kind_rank_b, &templates[b].refdes, b.as_str()))
             });
         } else {
             let mut bary: HashMap<String, f64> = HashMap::new();
-            for part in col.iter() {
+            for key in col.iter() {
+                let tmpl = &templates[key];
+                let logical_refdes = &tmpl.refdes;
                 let mut sum = 0.0;
                 let mut count = 0usize;
-                if let Some(nbs) = adj.get(part) {
+                if let Some(nbs) = adj.get(logical_refdes) {
                     for nb in nbs {
                         if let Some(&prev_row) = row_index.get(nb) {
                             sum += prev_row;
@@ -202,16 +228,22 @@ pub fn place_symbols(
                 } else {
                     100.0
                 };
-                bary.insert(part.clone(), score);
+                bary.insert(key.clone(), score);
             }
             col.sort_by(|a, b| {
                 bary[a]
                     .partial_cmp(&bary[b])
                     .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| templates[a].refdes.cmp(&templates[b].refdes))
+                    .then_with(|| a.cmp(b))
             });
         }
-        for (i, part) in col.iter().enumerate() {
-            row_index.insert(part.clone(), i as f64);
+        // Populate row_index keyed by logical refdes using the first row index of its units.
+        for (i, key) in col.iter().enumerate() {
+            let logical_refdes = &templates[key].refdes;
+            if !row_index.contains_key(logical_refdes) {
+                row_index.insert(logical_refdes.clone(), i as f64);
+            }
         }
     }
 
@@ -238,14 +270,14 @@ pub fn place_symbols(
         let mut sub_cols: Vec<Vec<&String>> = Vec::new();
         let mut curr_sub: Vec<&String> = Vec::new();
         let mut curr_h = 0.0;
-        for refdes in col {
-            let h = templates[refdes].total_height() + CHANNEL_Y;
+        for key in col {
+            let h = templates[key].total_height() + CHANNEL_Y;
             if !curr_sub.is_empty() && curr_h + h > max_col_height {
                 sub_cols.push(curr_sub);
                 curr_sub = Vec::new();
                 curr_h = 0.0;
             }
-            curr_sub.push(refdes);
+            curr_sub.push(key);
             curr_h += h;
         }
         if !curr_sub.is_empty() {
@@ -255,16 +287,16 @@ pub fn place_symbols(
         for sub in sub_cols {
             let col_width = sub
                 .iter()
-                .map(|r| templates[*r].total_width())
+                .map(|k| templates[*k].total_width())
                 .fold(0.0_f64, f64::max);
 
             let mut cursor_y = MARGIN_Y;
-            for refdes in sub {
-                if !seen.insert(refdes.clone()) {
+            for key in sub {
+                if !seen.insert(key.clone()) {
                     continue;
                 }
-                let tmpl = &templates[refdes];
-                let left_stub = if tmpl.local_pins.iter().any(|p| p.1 == PinSide::Left) {
+                let tmpl = &templates[key];
+                let left_stub = if tmpl.local_pins.iter().any(|p| p.side == PinSide::Left) {
                     PIN_LEN
                 } else {
                     0.0
