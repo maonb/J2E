@@ -249,14 +249,6 @@ pub fn generate_unique_part_uid(doc: &MaoDocument, refdes: &str) -> String {
     unreachable!()
 }
 
-pub fn layout_sidecar_path(mao_path: &Path) -> PathBuf {
-    let stem = mao_path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("circuit");
-    mao_path.with_file_name(format!("{stem}.j2e-layout.json"))
-}
-
 fn is_ident_char(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_' || b == b'-'
 }
@@ -481,50 +473,6 @@ impl StudioState {
         };
     }
 
-    pub fn load_sidecar_overrides(&mut self) {
-        let sidecar = layout_sidecar_path(&self.file_path);
-        let Ok(raw) = std::fs::read_to_string(&sidecar) else {
-            return;
-        };
-        let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
-            return;
-        };
-        if let Some(ov_val) = val.get("overrides").filter(|v| v.is_object()) {
-            if let Ok(map) = serde_json::from_value::<HashMap<String, PartPlacementOverride>>(ov_val.clone()) {
-                self.overrides = map;
-            }
-            if let Some(arr) = val.get("standalone_rails").and_then(|v| v.as_array()) {
-                self.standalone_rails.clear();
-                self.next_standalone_rail_id = 1;
-                for item in arr {
-                    let Some(rail_name) = item.get("rail_name").and_then(|v| v.as_str()) else {
-                        continue;
-                    };
-                    let Some(x) = item.get("x").and_then(|v| v.as_f64()) else {
-                        continue;
-                    };
-                    let Some(y) = item.get("y").and_then(|v| v.as_f64()) else {
-                        continue;
-                    };
-                    let is_ground = item
-                        .get("is_ground")
-                        .and_then(|v| v.as_bool())
-                        .unwrap_or_else(|| is_ground_rail_name(rail_name));
-                    let id = self.next_standalone_rail_id;
-                    self.next_standalone_rail_id += 1;
-                    self.standalone_rails.push(StandaloneRail {
-                        id,
-                        rail_name: rail_name.to_string(),
-                        is_ground,
-                        pos: Point::new(x, y),
-                    });
-                }
-            }
-        } else if let Ok(map) = serde_json::from_value::<HashMap<String, PartPlacementOverride>>(val) {
-            self.overrides = map;
-        }
-    }
-
     pub fn switch_file(&mut self, path: PathBuf) {
         self.file_path = path;
         self.selected_net = None;
@@ -552,7 +500,6 @@ impl StudioState {
         self.hovered_standalone_rail = None;
         self.dragging_standalone_rail = None;
         self.paste_count = 0;
-        self.load_sidecar_overrides();
         self.reload_from_disk();
         self.fit_to_viewport();
         self.suggest_next_refdes();
@@ -560,9 +507,6 @@ impl StudioState {
     }
 
     pub fn reload_from_disk(&mut self) {
-        if self.overrides.is_empty() && self.standalone_rails.is_empty() && self.reload_count == 0 {
-            self.load_sidecar_overrides();
-        }
         self.last_mtime = std::fs::metadata(&self.file_path)
             .and_then(|m| m.modified())
             .ok();
@@ -741,38 +685,14 @@ impl StudioState {
                     self.last_mtime = std::fs::metadata(&self.file_path)
                         .and_then(|m| m.modified())
                         .ok();
-                    // Persist interactive visual layout overrides in a separate sidecar JSON
-                    // so `.mao` stays strictly Zero-XY while preserving user arrangement.
-                    let sidecar = layout_sidecar_path(&self.file_path);
-                    let layout_note = if !self.overrides.is_empty() || !self.standalone_rails.is_empty() {
-                        let rails_json: Vec<serde_json::Value> = self
-                            .standalone_rails
-                            .iter()
-                            .map(|sr| {
-                                serde_json::json!({
-                                    "rail_name": sr.rail_name,
-                                    "is_ground": sr.is_ground,
-                                    "x": sr.pos.x,
-                                    "y": sr.pos.y,
-                                })
-                            })
-                            .collect();
-                        let payload = serde_json::json!({
-                            "overrides": self.overrides,
-                            "standalone_rails": rails_json,
-                        });
-                        if let Ok(json) = serde_json::to_string_pretty(&payload) {
-                            let _ = std::fs::write(&sidecar, json);
-                        }
-                        " (+ layout sidecar)"
-                    } else {
-                        if sidecar.exists() {
-                            let _ = std::fs::remove_file(&sidecar);
-                        }
-                        ""
-                    };
+                    self.overrides.clear();
+                    self.recompile_from_doc();
+                    self.fit_to_viewport();
                     self.dirty = false;
-                    self.status_msg = format!("Saved -> {}{layout_note}", self.file_path.display());
+                    self.status_msg = format!(
+                        "Saved {} · Regenerated deterministic layout",
+                        self.file_path.display()
+                    );
                 }
                 Err(e) => self.status_msg = format!("Save error: {e}"),
             },
@@ -1996,17 +1916,19 @@ mod tests {
         st.redo();
         assert_eq!(st.overrides[&new_ref].rotation_steps, 1);
 
-        // 6. Save to temp file and verify ZERO-XY invariant + stable UIDs on every part & sheet
+        // 6. Save to temp file and verify ZERO-XY invariant + stable UIDs + NO sidecar JSON
         let tmp_path = std::env::temp_dir().join("j2e_zero_xy_test.mao");
-        let sidecar_path = layout_sidecar_path(&tmp_path);
+        let sidecar_path = tmp_path.with_file_name("j2e_zero_xy_test.j2e-layout.json");
+        let _ = std::fs::remove_file(&sidecar_path);
         st.file_path = tmp_path.clone();
         st.save_to_disk();
         let saved = std::fs::read_to_string(&tmp_path).expect("saved .mao");
-        assert!(sidecar_path.exists(), "sidecar layout json should persist overrides");
+        assert!(!sidecar_path.exists(), "NO .j2e-layout.json sidecar should be created");
+        assert!(st.overrides.is_empty(), "ephemeral overrides should be cleared after save");
 
-        // Reload in a fresh StudioState and confirm overrides are restored automatically
+        // Reload in a fresh StudioState and confirm deterministic layout (empty overrides)
         let reloaded = StudioState::load(tmp_path.clone());
-        assert_eq!(reloaded.overrides.get(&new_ref).map(|o| o.rotation_steps), Some(1));
+        assert!(reloaded.overrides.is_empty(), "reloaded state must start with empty overrides");
 
         let _ = std::fs::remove_file(&tmp_path);
         let _ = std::fs::remove_file(&sidecar_path);
@@ -2172,11 +2094,13 @@ mod tests {
         assert_eq!(st.paste_count, 1);
         assert_ne!(st.doc.as_ref().unwrap().parts["D2"].uid, st.doc.as_ref().unwrap().parts["D1"].uid);
 
-        // Save and verify Zero-XY invariant
+        // Save and verify Zero-XY invariant (no sidecar JSON)
         let tmp_path = std::env::temp_dir().join("j2e_copy_paste_zero_xy_test.mao");
-        let sidecar_path = layout_sidecar_path(&tmp_path);
+        let sidecar_path = tmp_path.with_file_name("j2e_copy_paste_zero_xy_test.j2e-layout.json");
+        let _ = std::fs::remove_file(&sidecar_path);
         st.file_path = tmp_path.clone();
         st.save_to_disk();
+        assert!(!sidecar_path.exists(), "NO .j2e-layout.json sidecar should be created");
         let saved = std::fs::read_to_string(&tmp_path).expect("saved .mao");
         assert!(saved.contains("uid:"));
         assert!(!saved.contains("dx:"));
@@ -2290,7 +2214,7 @@ mod tests {
     }
 
     #[test]
-    fn standalone_rail_place_copy_paste_wire_and_sidecar_zero_xy() {
+    fn standalone_rail_place_copy_paste_wire_and_strict_zero_xy() {
         let mut st = load_led_state();
 
         // 1. Place standalone GND and VCC_3V3 on empty canvas
@@ -2354,25 +2278,27 @@ mod tests {
         assert!(!st.standalone_rails.iter().any(|r| r.id == gnd_id));
         assert_eq!(st.standalone_rails.len(), 3);
 
-        // 5. Save to temp .mao -> 100% Zero-XY in .mao, standalone rails persisted in sidecar JSON
+        // 5. Save to temp .mao -> strict Zero-XY in .mao, NO sidecar JSON, semantic rails preserved in doc.rails
         let tmp_path = std::env::temp_dir().join("j2e_standalone_rail_zero_xy_test.mao");
-        let sidecar_path = layout_sidecar_path(&tmp_path);
+        let sidecar_path = tmp_path.with_file_name("j2e_standalone_rail_zero_xy_test.j2e-layout.json");
+        let _ = std::fs::remove_file(&sidecar_path);
         st.file_path = tmp_path.clone();
         st.save_to_disk();
+        assert!(tmp_path.exists(), "saved .mao should exist");
+        assert!(!sidecar_path.exists(), "NO .j2e-layout.json sidecar should be created");
         let saved = std::fs::read_to_string(&tmp_path).expect("saved .mao");
         assert!(!saved.contains("dx:"));
         assert!(!saved.contains("dy:"));
         assert!(!saved.contains("x:"));
         assert!(!saved.contains("y:"));
         assert!(!saved.contains("standalone_rails"));
-        assert!(sidecar_path.exists());
+        assert!(st.doc.as_ref().unwrap().rails.contains_key("VCC_3V3"));
+        assert!(saved.contains("VCC_3V3"));
 
         let reloaded = StudioState::load(tmp_path.clone());
-        assert_eq!(reloaded.standalone_rails.len(), 3);
-        assert!(reloaded
-            .standalone_rails
-            .iter()
-            .any(|r| r.rail_name == "VCC_3V3" && (r.pos.x - 360.0).abs() < 1e-3 && (r.pos.y - 240.0).abs() < 1e-3));
+        assert!(reloaded.overrides.is_empty());
+        assert!(reloaded.standalone_rails.is_empty());
+        assert!(reloaded.doc.as_ref().unwrap().rails.contains_key("VCC_3V3"));
 
         let _ = std::fs::remove_file(&tmp_path);
         let _ = std::fs::remove_file(&sidecar_path);

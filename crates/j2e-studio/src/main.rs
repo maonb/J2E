@@ -2661,7 +2661,7 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                                 "Selected standalone rail({rname}) · Drag to move · [W] Wire to connect · [Del] Delete"
                             );
                         } else {
-                            st.status_msg = format!("Moved standalone rail({rname}) (Ctrl+S saves layout sidecar)");
+                            st.status_msg = format!("Moved standalone rail({rname}) (Ctrl+S saves .mao & regenerates layout)");
                         }
                         st.drag_undo_pushed = false;
                         return;
@@ -2673,7 +2673,7 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
                         } else if is_click && !st.drag_undo_pushed {
                             st.status_msg = format!("Selected {dragged} · Drag to move · [R] Rotate · [Del] Delete");
                         } else {
-                            st.status_msg = format!("Moved {dragged} (Ctrl+S saves layout sidecar)");
+                            st.status_msg = format!("Moved {dragged} (Ctrl+S saves .mao & regenerates layout)");
                         }
                         st.drag_undo_pushed = false;
                         return;
