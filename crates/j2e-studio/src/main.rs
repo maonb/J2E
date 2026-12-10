@@ -960,12 +960,8 @@ fn tool_rail(s: &StudioState) -> El {
             st.export_kicad_beside_file();
         }))
         .child(el().grow(1.0))
-        .child(rail_button("rail-auto", "RESET", "", !s.overrides.is_empty(), pal, |st| {
-            st.push_undo();
-            st.overrides.clear();
-            st.relayout_only();
-            st.dirty = true;
-            st.status_msg = "Reset all parts to clean Auto-Layout".to_string();
+        .child(rail_button("rail-auto", "LAYOUT", "^L", !s.overrides.is_empty(), pal, |st| {
+            st.refresh_layout();
         }))
 }
 
@@ -1323,6 +1319,9 @@ fn property_card(s: &StudioState) -> El {
                         .child(action_btn("btn-apply-part", "Apply", pal.badge_pass, Color::WHITE, |st| {
                             st.apply_selected_part_edits();
                         }))
+                        .child(action_btn("btn-dup-part", "Dup", pal.bg_card_active, pal.txt_primary, |st| {
+                            st.duplicate_selected_part();
+                        }))
                         .child(action_btn("btn-rot-part", "Rot 90°", pal.bg_card_active, pal.txt_primary, |st| {
                             st.rotate_selected_part();
                         }))
@@ -1341,7 +1340,7 @@ fn property_card(s: &StudioState) -> El {
             .gap(4.0)
             .child(text("QUICK TIPS").font(mono_bold(10.0)).color(pal.txt_muted))
             .child(
-                text("Scroll: Zoom · Drag part: Move · Drag bg / Mid-drag: Pan · Right-click: Cancel · [W] Wire ([Space] flip) · [R] Rotate · [L] Label · [P] Power · [A] Place · [Ctrl+Z/S]")
+                text("Scroll: Zoom · Drag part: Move · Drag bg / Mid-drag: Pan · Right-click: Cancel · [W] Wire ([Space] flip) · [R] Rotate · [L] Label · [P] Power · [A] Place · [Ctrl+C/V/D] Copy/Paste/Dup · [Ctrl+L] Refresh Layout · [Ctrl+Z/S]")
                     .font(mono(9.5))
                     .color(pal.txt_muted)
                     .wrap(),
@@ -1384,6 +1383,7 @@ fn edit_builder_panel(s: &StudioState) -> El {
                 .child(type_pill("tp-res", "RES", "res"))
                 .child(type_pill("tp-cap", "CAP", "cap"))
                 .child(type_pill("tp-ind", "IND", "ind"))
+                .child(type_pill("tp-diode", "DIO", "diode"))
                 .child(type_pill("tp-led", "LED", "led"))
                 .child(type_pill("tp-ic", "IC", "ic"))
                 .child(type_pill("tp-conn", "CON", "conn")),
@@ -2544,6 +2544,29 @@ fn view(s: &StudioState, cx: &mut Cx<StudioState>) -> El {
             if k.is_command('s') {
                 st.save_to_disk();
                 return true;
+            }
+            if !st.input_focused {
+                if k.is_command('c') {
+                    st.copy_selected_part();
+                    return true;
+                }
+                if k.is_command('v') {
+                    let target = if st.cursor_in_canvas {
+                        Some(st.screen_to_world(st.cursor_screen[0], st.cursor_screen[1]))
+                    } else {
+                        None
+                    };
+                    st.paste_part(target);
+                    return true;
+                }
+                if k.is_command('d') {
+                    st.duplicate_selected_part();
+                    return true;
+                }
+                if k.is_command('l') {
+                    st.refresh_layout();
+                    return true;
+                }
             }
             if matches!(k.key, Key::Escape) {
                 if st.dragging_part.take().is_some() {

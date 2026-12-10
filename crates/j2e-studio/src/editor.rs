@@ -83,6 +83,14 @@ pub struct UndoSnapshot {
     pub overrides: HashMap<String, PartPlacementOverride>,
 }
 
+#[derive(Debug, Clone)]
+pub struct PartClipboard {
+    pub source_refdes: String,
+    pub part: PartDef,
+    pub rotation_steps: u8,
+    pub source_center: Option<Point>,
+}
+
 pub struct StudioState {
     pub file_path: PathBuf,
     pub sibling_files: Vec<PathBuf>,
@@ -154,10 +162,57 @@ pub struct StudioState {
     pub new_wire_expr: TextEdit,
     pub new_rail_name: TextEdit,
     pub new_rail_volt: TextEdit,
+
+    // Copy/Paste clipboard for parts
+    pub clipboard: Option<PartClipboard>,
+    pub paste_count: usize,
 }
 
 pub fn snap_to_grid(v: f64) -> f64 {
     (v / GRID_STEP).round() * GRID_STEP
+}
+
+/// Suggest the next free refdes by incrementing the trailing digits of `base_refdes`
+/// (e.g. `R12` -> `R13`, `U1` -> `U2`, `LED` -> `LED2`).
+pub fn next_available_refdes(doc: &MaoDocument, base_refdes: &str) -> String {
+    let trimmed = base_refdes.trim();
+    let digit_start = trimmed
+        .char_indices()
+        .rev()
+        .take_while(|&(_, c)| c.is_ascii_digit())
+        .last()
+        .map(|(idx, _)| idx)
+        .unwrap_or(trimmed.len());
+    let (prefix, start_idx) = if digit_start < trimmed.len() {
+        let p = &trimmed[..digit_start];
+        let n = trimmed[digit_start..].parse::<usize>().unwrap_or(1);
+        (p, n.saturating_add(1))
+    } else {
+        (trimmed, 2usize)
+    };
+    let mut idx = start_idx;
+    loop {
+        let candidate = format!("{prefix}{idx}");
+        if !doc.parts.contains_key(&candidate) {
+            return candidate;
+        }
+        idx += 1;
+    }
+}
+
+/// Generate a UID that is guaranteed unique among all existing part UIDs in the document.
+pub fn generate_unique_part_uid(doc: &MaoDocument, refdes: &str) -> String {
+    for salt in 0usize.. {
+        let candidate = j2e_core::generate_uid(&format!("part:{}:{refdes}:{salt}", doc.project));
+        if !doc
+            .parts
+            .values()
+            .any(|p| p.uid.as_deref() == Some(candidate.as_str()))
+        {
+            return candidate;
+        }
+    }
+    unreachable!()
 }
 
 pub fn layout_sidecar_path(mao_path: &Path) -> PathBuf {
@@ -309,6 +364,8 @@ impl StudioState {
             new_wire_expr: TextEdit::new("R10.1 --[NEW_SIG]--> rail(GND)"),
             new_rail_name: TextEdit::new("VCC_1V8"),
             new_rail_volt: TextEdit::new("1.8V"),
+            clipboard: None,
+            paste_count: 0,
         };
         s.reload_from_disk();
         s.fit_to_viewport();
@@ -413,6 +470,7 @@ impl StudioState {
         self.undo_stack.clear();
         self.redo_stack.clear();
         self.overrides.clear();
+        self.paste_count = 0;
         self.load_sidecar_overrides();
         self.reload_from_disk();
         self.fit_to_viewport();
@@ -638,6 +696,133 @@ impl StudioState {
         self.status_msg = format!("Rotated {refdes} to {deg}°");
     }
 
+    /// Copy the currently selected part (definition + rotation + position) to the clipboard (`Ctrl+C`).
+    pub fn copy_selected_part(&mut self) -> bool {
+        let Some(refdes) = self.selected_part.clone() else {
+            self.status_msg = "Select a component first to copy [Ctrl+C]".to_string();
+            return false;
+        };
+        let Some(part) = self.doc.as_ref().and_then(|d| d.parts.get(&refdes)) else {
+            self.status_msg = format!("Part '{refdes}' not found in document");
+            return false;
+        };
+        let mut part = part.clone();
+        part.uid = None;
+        let rotation_steps = self
+            .overrides
+            .get(&refdes)
+            .map(|o| o.rotation_steps % 4)
+            .unwrap_or(0);
+        let source_center = self
+            .scene
+            .as_ref()
+            .and_then(|sc| sc.symbols.iter().find(|s| s.refdes == refdes))
+            .map(|s| s.bounds.center());
+        self.clipboard = Some(PartClipboard {
+            source_refdes: refdes.clone(),
+            part,
+            rotation_steps,
+            source_center,
+        });
+        self.paste_count = 0;
+        self.status_msg = format!("Copied part {refdes}");
+        true
+    }
+
+    /// Paste the clipboard part at `target_world` (or offset from source position) (`Ctrl+V`).
+    pub fn paste_part(&mut self, target_world: Option<(f64, f64)>) -> Option<String> {
+        let Some(clip) = self.clipboard.clone() else {
+            self.status_msg = "Clipboard is empty — copy a part first [Ctrl+C]".to_string();
+            return None;
+        };
+        let Some(doc) = &self.doc else {
+            return None;
+        };
+        let new_ref = next_available_refdes(doc, &clip.source_refdes);
+        let new_uid = generate_unique_part_uid(doc, &new_ref);
+        self.push_undo();
+        let mut part = clip.part.clone();
+        part.uid = Some(new_uid);
+        self.doc
+            .as_mut()
+            .unwrap()
+            .parts
+            .insert(new_ref.clone(), part);
+        self.recompile_preserving_positions();
+        self.paste_count += 1;
+        let target_center = target_world
+            .map(|(wx, wy)| (snap_to_grid(wx), snap_to_grid(wy)))
+            .or_else(|| {
+                clip.source_center.map(|c| {
+                    let off = 48.0 * self.paste_count as f64;
+                    (snap_to_grid(c.x + off), snap_to_grid(c.y + off))
+                })
+            });
+        if let Some((tx, ty)) = target_center {
+            if let Some(sym) = self
+                .scene
+                .as_ref()
+                .and_then(|sc| sc.symbols.iter().find(|s| s.refdes == new_ref))
+            {
+                let c = sym.bounds.center();
+                let dx = snap_to_grid(tx - c.x);
+                let dy = snap_to_grid(ty - c.y);
+                self.overrides.insert(
+                    new_ref.clone(),
+                    PartPlacementOverride {
+                        dx,
+                        dy,
+                        rotation_steps: clip.rotation_steps,
+                    },
+                );
+                self.relayout_only();
+            }
+        } else if clip.rotation_steps != 0 {
+            self.overrides.insert(
+                new_ref.clone(),
+                PartPlacementOverride {
+                    dx: 0.0,
+                    dy: 0.0,
+                    rotation_steps: clip.rotation_steps,
+                },
+            );
+            self.relayout_only();
+        }
+        self.dirty = true;
+        self.select_part(Some(new_ref.clone()));
+        self.status_msg = format!("Pasted part {new_ref}");
+        Some(new_ref)
+    }
+
+    /// Duplicate the currently selected part in place (`Ctrl+D`).
+    pub fn duplicate_selected_part(&mut self) -> Option<String> {
+        if self.copy_selected_part() {
+            self.paste_part(None)
+        } else {
+            None
+        }
+    }
+
+    /// Discard all interactive layout overrides and re-run the automatic layout (`Ctrl+L`).
+    pub fn refresh_layout(&mut self) {
+        let had_overrides = !self.overrides.is_empty();
+        if had_overrides {
+            self.push_undo();
+            self.overrides.clear();
+            self.dirty = true;
+        }
+        self.cancel_wire();
+        self.dragging_part = None;
+        self.drag_undo_pushed = false;
+        self.recompile_from_doc();
+        self.fit_to_viewport();
+        self.status_msg = if had_overrides {
+            "Refreshed layout (cleared manual overrides)".to_string()
+        } else {
+            "Refreshed clean Auto-Layout".to_string()
+        };
+    }
+
     fn find_net_of_pin(&self, pin: &PinRef) -> Option<String> {
         let nl = self.netlist.as_ref()?;
         for (net_name, net) in &nl.nets {
@@ -821,7 +1006,7 @@ impl StudioState {
         }
         self.dirty = true;
         self.selected_net = Some(label.clone());
-        self.recompile_from_doc();
+        self.recompile_preserving_positions();
         self.status_msg = format!("Labeled {pin} as [{label}]");
     }
 
@@ -872,7 +1057,7 @@ impl StudioState {
         }
         self.dirty = true;
         self.selected_net = Some(new_label.clone());
-        self.recompile_from_doc();
+        self.recompile_preserving_positions();
         self.status_msg = format!("Renamed net '{old_net}' -> '{new_label}'");
     }
 
@@ -894,7 +1079,7 @@ impl StudioState {
             doc.nets.push(format!("{pin} --> rail({rail})"));
         }
         self.dirty = true;
-        self.recompile_from_doc();
+        self.recompile_preserving_positions();
         self.status_msg = format!("Connected {pin} --> rail({rail})");
     }
 
@@ -902,11 +1087,9 @@ impl StudioState {
     pub fn place_part_at_world(&mut self, wx: f64, wy: f64) {
         let target_x = snap_to_grid(wx);
         let target_y = snap_to_grid(wy);
-        let refdes = self.new_part_ref.text.trim().to_string();
-        if refdes.is_empty() {
+        let Some(refdes) = self.add_new_part() else {
             return;
-        }
-        self.add_new_part();
+        };
         // Compute offset from auto-placed position to clicked target position!
         if let Some(sym) = self
             .scene
@@ -956,7 +1139,7 @@ impl StudioState {
             }
             self.selected_net = None;
             self.dirty = true;
-            self.recompile_from_doc();
+            self.recompile_preserving_positions();
             self.status_msg = format!("Deleted wires for net '{net_name}'");
         }
     }
@@ -1001,7 +1184,10 @@ impl StudioState {
         self.status_msg = format!("Deleted part {refdes}");
     }
 
-    pub fn suggest_next_refdes(&mut self) {
+    /// Suggest the next free refdes and refresh the wire expression WITHOUT touching
+    /// the user's custom value/package fields (used by `add_new_part` so a custom
+    /// `val`/`pkg` is not clobbered by the type defaults).
+    pub fn suggest_next_refdes_keep_val(&mut self) {
         let prefix = match self.new_part_type {
             "res" => "R",
             "cap" => "C",
@@ -1019,6 +1205,16 @@ impl StudioState {
         }
         let suggested = format!("{prefix}{idx}");
         self.new_part_ref = TextEdit::new(&suggested);
+        let first_rail = self
+            .doc
+            .as_ref()
+            .and_then(|d| d.rails.keys().next().cloned())
+            .unwrap_or_else(|| "GND".to_string());
+        self.new_wire_expr = TextEdit::new(format!("{suggested}.1 --> rail({first_rail})"));
+    }
+
+    pub fn suggest_next_refdes(&mut self) {
+        self.suggest_next_refdes_keep_val();
         let default_val = match self.new_part_type {
             "res" => "10k",
             "cap" => "100nF",
@@ -1030,23 +1226,21 @@ impl StudioState {
             _ => "",
         };
         self.new_part_val = TextEdit::new(default_val);
-        let first_rail = self
-            .doc
-            .as_ref()
-            .and_then(|d| d.rails.keys().next().cloned())
-            .unwrap_or_else(|| "GND".to_string());
-        self.new_wire_expr = TextEdit::new(&format!("{suggested}.1 --> rail({first_rail})"));
     }
 
-    pub fn add_new_part(&mut self) {
+    pub fn add_new_part(&mut self) -> Option<String> {
         let refdes = self.new_part_ref.text.trim().to_string();
         if refdes.is_empty() {
             self.status_msg = "Refdes cannot be empty".to_string();
-            return;
+            return None;
         }
         if self.doc.as_ref().is_some_and(|d| d.parts.contains_key(&refdes)) {
             self.status_msg = format!("Part '{refdes}' already exists");
-            return;
+            return None;
+        }
+        if self.doc.is_none() {
+            self.status_msg = "No document loaded".to_string();
+            return None;
         }
         let val = self.new_part_val.text.trim().to_string();
         let pkg = self.new_part_pkg.text.trim().to_string();
@@ -1059,7 +1253,7 @@ impl StudioState {
 
         self.push_undo();
         if let Some(doc) = &mut self.doc {
-            let uid = j2e_core::generate_uid(&format!("part:{}:{refdes}:{}", doc.project, doc.parts.len()));
+            let uid = generate_unique_part_uid(doc, &refdes);
             doc.parts.insert(
                 refdes.clone(),
                 PartDef {
@@ -1075,10 +1269,11 @@ impl StudioState {
             );
         }
         self.dirty = true;
-        self.recompile_from_doc();
+        self.recompile_preserving_positions();
         self.select_part(Some(refdes.clone()));
-        self.suggest_next_refdes();
+        self.suggest_next_refdes_keep_val();
         self.status_msg = format!("Added part {refdes}");
+        Some(refdes)
     }
 
     pub fn add_new_wire(&mut self) {
@@ -1095,7 +1290,7 @@ impl StudioState {
             doc.nets.push(expr.clone());
         }
         self.dirty = true;
-        self.recompile_from_doc();
+        self.recompile_preserving_positions();
         self.status_msg = format!("Added wire: {expr}");
     }
 
@@ -1108,7 +1303,7 @@ impl StudioState {
             }
         }
         self.dirty = true;
-        self.recompile_from_doc();
+        self.recompile_preserving_positions();
     }
 
     pub fn add_new_rail(&mut self) {
@@ -1613,5 +1808,175 @@ mod tests {
         st.cancel_wire();
         assert!(st.wire_start.is_none());
         assert!(st.wire_waypoints.is_empty());
+    }
+
+    fn symbol_center(st: &StudioState, refdes: &str) -> Point {
+        st.scene
+            .as_ref()
+            .unwrap()
+            .symbols
+            .iter()
+            .find(|s| s.refdes == refdes)
+            .unwrap()
+            .bounds
+            .center()
+    }
+
+    #[test]
+    fn copy_paste_and_duplicate_preserve_zero_xy_and_unique_uids() {
+        let mut st = load_led_state();
+        let r1_orig = symbol_center(&st, "R1");
+        let d1_orig = symbol_center(&st, "D1");
+
+        st.select_part(Some("R1".to_string()));
+        st.rotate_selected_part();
+        assert_eq!(st.overrides["R1"].rotation_steps, 1);
+
+        assert!(st.copy_selected_part());
+        assert_eq!(st.paste_count, 0);
+
+        let r2 = st.paste_part(None).expect("paste R2");
+        assert_eq!(r2, "R2");
+        assert_eq!(st.paste_count, 1);
+        assert_eq!(st.overrides["R2"].rotation_steps, 1);
+        let doc = st.doc.as_ref().unwrap();
+        assert!(doc.parts["R2"].uid.is_some());
+        assert_ne!(doc.parts["R2"].uid, doc.parts["R1"].uid);
+        assert_eq!(doc.parts["R2"].val, doc.parts["R1"].val);
+        assert_eq!(doc.parts["R2"].pkg, doc.parts["R1"].pkg);
+        assert_eq!(doc.parts["R2"].pins, doc.parts["R1"].pins);
+        assert!((symbol_center(&st, "R1").x - r1_orig.x).abs() < 1e-3);
+        assert!((symbol_center(&st, "D1").x - d1_orig.x).abs() < 1e-3);
+
+        let r3 = st.paste_part(Some((408.0, 240.0))).expect("paste R3");
+        assert_eq!(r3, "R3");
+        let r3_c = symbol_center(&st, "R3");
+        assert!((r3_c.x - 408.0).abs() <= GRID_STEP * 0.5 + 1e-3);
+        assert!((r3_c.y - 240.0).abs() <= GRID_STEP * 0.5 + 1e-3);
+        let doc = st.doc.as_ref().unwrap();
+        assert_ne!(doc.parts["R3"].uid, doc.parts["R1"].uid);
+        assert_ne!(doc.parts["R3"].uid, doc.parts["R2"].uid);
+
+        st.select_part(Some("D1".to_string()));
+        let d2 = st.duplicate_selected_part().expect("duplicate D1");
+        assert_eq!(d2, "D2");
+        assert_eq!(st.paste_count, 1);
+        assert_ne!(st.doc.as_ref().unwrap().parts["D2"].uid, st.doc.as_ref().unwrap().parts["D1"].uid);
+
+        // Save and verify Zero-XY invariant
+        let tmp_path = std::env::temp_dir().join("j2e_copy_paste_zero_xy_test.mao");
+        let sidecar_path = layout_sidecar_path(&tmp_path);
+        st.file_path = tmp_path.clone();
+        st.save_to_disk();
+        let saved = std::fs::read_to_string(&tmp_path).expect("saved .mao");
+        assert!(saved.contains("uid:"));
+        assert!(!saved.contains("dx:"));
+        assert!(!saved.contains("dy:"));
+        assert!(!saved.contains("rotation_steps:"));
+        let _ = std::fs::remove_file(&tmp_path);
+        let _ = std::fs::remove_file(&sidecar_path);
+
+        // switch_file resets paste_count
+        let led_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/01_led_blink.mao");
+        st.switch_file(led_path);
+        assert_eq!(st.paste_count, 0);
+    }
+
+    #[test]
+    fn place_part_duplicate_refdes_does_not_teleport_existing_part() {
+        let mut st = load_led_state();
+        let r1_orig = symbol_center(&st, "R1");
+        let d1_orig = symbol_center(&st, "D1");
+        assert!(!st.dirty);
+        assert!(st.undo_stack.is_empty());
+
+        st.new_part_ref = TextEdit::new("R1");
+        st.place_part_at_world(600.0, 400.0);
+        assert!(!st.overrides.contains_key("R1"));
+        assert!(!st.dirty);
+        assert!(st.undo_stack.is_empty());
+        assert!((symbol_center(&st, "R1").x - r1_orig.x).abs() < 1e-3);
+        assert!((symbol_center(&st, "R1").y - r1_orig.y).abs() < 1e-3);
+
+        st.new_part_type = "res";
+        st.suggest_next_refdes();
+        st.new_part_val = TextEdit::new("4.7k");
+        st.new_part_pkg = TextEdit::new("0603");
+        st.place_part_at_world(480.0, 240.0);
+        assert_eq!(st.doc.as_ref().unwrap().parts["R2"].val.as_deref(), Some("4.7k"));
+        assert_eq!(st.doc.as_ref().unwrap().parts["R2"].pkg.as_deref(), Some("0603"));
+        assert_eq!(st.new_part_ref.text, "R3");
+        assert_eq!(st.new_part_val.text, "4.7k");
+        assert_eq!(st.new_part_pkg.text, "0603");
+        assert!((symbol_center(&st, "R1").x - r1_orig.x).abs() < 1e-3);
+        assert!((symbol_center(&st, "D1").x - d1_orig.x).abs() < 1e-3);
+    }
+
+    #[test]
+    fn wire_connect_and_dsl_preserve_existing_part_positions() {
+        let mut st = load_led_state();
+        st.new_part_type = "res";
+        st.suggest_next_refdes();
+        st.add_new_part();
+        st.add_new_part();
+
+        let r1_c = symbol_center(&st, "R1");
+        let d1_c = symbol_center(&st, "D1");
+        let r2_c = symbol_center(&st, "R2");
+        let r3_c = symbol_center(&st, "R3");
+
+        st.new_wire_expr = TextEdit::new("R2.1 --[SIG_A]--> R3.1");
+        st.add_new_wire();
+        st.active_label_edit = TextEdit::new("SIG_B");
+        st.attach_label_to_pin(PinRef { part: "R2".into(), pin: "2".into() });
+        st.active_label_edit = TextEdit::new("SIG_C");
+        st.rename_net_label("SIG_A");
+        st.active_power_rail = "GND".to_string();
+        st.attach_power_to_pin(PinRef { part: "R3".into(), pin: "2".into() });
+        st.selected_part = None;
+        st.selected_net = Some("SIG_C".to_string());
+        st.delete_selected();
+        let last_idx = st.doc.as_ref().unwrap().nets.len() - 1;
+        st.delete_wire_at(last_idx);
+
+        for (name, orig) in [("R1", r1_c), ("D1", d1_c), ("R2", r2_c), ("R3", r3_c)] {
+            let now = symbol_center(&st, name);
+            assert!((now.x - orig.x).abs() < 1e-3 && (now.y - orig.y).abs() < 1e-3, "{name} jumped");
+        }
+    }
+
+    #[test]
+    fn refresh_layout_clears_overrides_refits_and_avoids_noop_dirty() {
+        let mut st = load_led_state();
+        assert!(!st.dirty);
+        assert!(st.undo_stack.is_empty());
+        assert!(st.overrides.is_empty());
+
+        st.wire_start = Some(WireTarget::Pin(
+            PinRef { part: "R1".into(), pin: "1".into() },
+            Point::new(0.0, 0.0),
+        ));
+        st.dragging_part = Some("R1".to_string());
+        st.drag_undo_pushed = true;
+
+        st.refresh_layout();
+        assert!(!st.dirty);
+        assert!(st.undo_stack.is_empty());
+        assert!(st.wire_start.is_none());
+        assert!(st.dragging_part.is_none());
+        assert!(!st.drag_undo_pushed);
+
+        st.select_part(Some("R1".to_string()));
+        st.rotate_selected_part();
+        st.dirty = false;
+        let undo_len = st.undo_stack.len();
+
+        st.refresh_layout();
+        assert!(st.overrides.is_empty());
+        assert!(st.dirty);
+        assert_eq!(st.undo_stack.len(), undo_len + 1);
+
+        st.undo();
+        assert_eq!(st.overrides.get("R1").map(|o| o.rotation_steps), Some(1));
     }
 }
