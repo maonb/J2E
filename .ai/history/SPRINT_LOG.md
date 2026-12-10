@@ -32,6 +32,19 @@ This log records every 3-person AI team sprint, subagent branch ownership (to pr
 
 ---
 
+## Sprint: `parts-core-and-full-pin-ux` — 2026-12-10
+- **Lead Branch**: `lead/parts-core-and-full-pin-ux` (base: `main`)
+- **Status**: `IN_PROGRESS`
+
+### Task & Ownership Manifest (Anti-Duplication)
+| Engineer | Branch | Assigned Paths | Task Summary | Review Status |
+| :--- | :--- | :--- | :--- | :--- |
+| `lead-architect` | `lead/parts-core-and-full-pin-ux` | `Cargo.toml`, `crates/j2e-core/`, `crates/j2e-parts/`, `examples/02_buck_3v3.mao`, `crates/j2e-kicad/tests/kicad_tests.rs`, `.ai/history/` | Fix `BUG-001`..`BUG-003`; upgrade `j2e-core` (`no_connect`, `PinElecType`, `PinInfo`, `ERC009`/`ERC010`); build `crates/j2e-parts` (`.kicad_sym`, `.mao.part`, Smart Defaults, `ai_digest`, `PartResolver`) | OWNER |
+| `layout-studio-engineer` | `agent/layout-studio/full-pins-and-multi-unit` | `crates/j2e-sch-layout/`, `crates/j2e-studio/` | Remove blind NC pin pruning; add `LayoutOptions` (`fold_unconnected_pins: false` default), Multi-Unit / Auto-Bank rendering (`U1A`, `U1B`...), `no_connect` (`×`), interactive 100% pin snap targets, `X` hotkey, `Fold Unused` toggle, and searchable Pinout Inspector | PENDING |
+| `qa-local-worker` | `agent/qa-local/parts-and-100pin-tests` | `crates/j2e-parts/tests/`, `crates/j2e-core/tests/erc_parts_tests.rs`, `examples/mocks/` | Drive `claude_worker` local GPUs to build `j2e-parts` + `ERC009`/`ERC010` test suites and 64/100-pin Zero-XY MCU `.mao`/`.mao.part` mocks | PENDING |
+
+---
+
 ## Sprint: `studio-edit-ux` — 2026-12-10
 - **Lead Branch**: `lead/studio-edit-ux` (base: `main`)
 - **Status**: `READY_FOR_USER_MERGE`

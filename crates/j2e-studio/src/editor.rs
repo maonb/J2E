@@ -1471,6 +1471,7 @@ impl StudioState {
                     pkg: if pkg.is_empty() { None } else { Some(pkg) },
                     role: None,
                     pins,
+                    no_connect: Vec::new(),
                     attrs: IndexMap::new(),
                 },
             );

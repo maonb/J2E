@@ -34,6 +34,43 @@ pub struct RailDef {
     pub reference: bool,
 }
 
+/// Electrical type of a component pin (aligned with KiCad & `.mao.part`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PinElecType {
+    Input,
+    Output,
+    Bidirectional,
+    TriState,
+    Passive,
+    Free,
+    Unspecified,
+    PowerIn,
+    PowerOut,
+    OpenCollector,
+    OpenEmitter,
+    NoConnect,
+}
+
+/// Lightweight pin metadata passed into `j2e-core` ERC when resolving `lib:` parts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PinInfo {
+    pub number: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alt_names: Vec<String>,
+    pub elec_type: PinElecType,
+}
+
+impl PinInfo {
+    /// Returns true if `query` matches this pin's semantic name, physical number, or any alias.
+    pub fn matches(&self, query: &str) -> bool {
+        self.name == query
+            || self.number == query
+            || self.alt_names.iter().any(|alt| alt == query)
+    }
+}
+
 /// Component declaration inside `parts:`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PartDef {
@@ -52,6 +89,8 @@ pub struct PartDef {
     pub role: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pins: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub no_connect: Vec<String>,
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     pub attrs: IndexMap<String, String>,
 }

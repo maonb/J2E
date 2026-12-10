@@ -9,6 +9,8 @@ use std::hash::{Hash, Hasher};
 use std::path::Path;
 
 use ast::{MaoDocument, WireStatement};
+pub use ast::{PinElecType, PinInfo};
+pub use erc::{run_erc, run_erc_with_catalog};
 use erc::ErcReport;
 use error::J2eError;
 use netlist::Netlist;

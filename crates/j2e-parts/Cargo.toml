@@ -1,0 +1,13 @@
+[package]
+name = "j2e-parts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Universal component resolver, .kicad_sym/.mao.part reader, Smart Passive Defaults, and AI Digest for J2E"
+
+[dependencies]
+j2e-core = { path = "../j2e-core" }
+serde.workspace = true
+serde_yaml.workspace = true
+thiserror.workspace = true
+indexmap.workspace = true

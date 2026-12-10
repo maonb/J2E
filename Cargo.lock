@@ -1135,6 +1135,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "j2e-parts"
+version = "0.1.0"
+dependencies = [
+ "indexmap",
+ "j2e-core",
+ "serde",
+ "serde_yaml",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "j2e-sch-layout"
 version = "0.1.0"
 dependencies = [
