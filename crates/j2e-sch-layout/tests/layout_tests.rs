@@ -591,3 +591,60 @@ nets:
     assert!(svg.contains("pin-free"));
     assert!(svg.contains("pin-nc"));
 }
+
+#[test]
+fn test_mock_64pin_and_100pin_mcus_render_100_percent_pins_and_deterministic_svg() {
+    let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = manifest_dir.parent().unwrap().parent().unwrap();
+
+    for (rel_path, expected_pins, expected_units, nc_pin) in [
+        ("examples/mocks/valid_64pin_mcu_banks.mao", 64usize, &["U1A", "U1B", "U1C"][..], "PC0"),
+        ("examples/mocks/valid_100pin_mcu_full_pins.mao", 100usize, &["U1A", "U1B", "U1C", "U1D"][..], "PE0"),
+    ] {
+        let mao_path = root.join(rel_path);
+        let (doc, statements) = j2e_core::parse_mao_file(&mao_path).expect("parse mock mao");
+        let netlist = j2e_core::netlist::compile_netlist(&doc, &statements);
+        let resolver = j2e_parts::PartResolver::for_mao_path(&mao_path);
+        let resolved_parts = resolver.resolve_netlist_parts(&netlist);
+        assert!(resolved_parts.contains_key("U1"), "{rel_path}: U1 must resolve");
+
+        let opts = j2e_sch_layout::LayoutOptions {
+            fold_unconnected_pins: false,
+            split_multi_unit: true,
+            resolved_parts,
+        };
+        let scene1 = j2e_sch_layout::layout_schematic_with_options(
+            &netlist,
+            &std::collections::HashMap::new(),
+            &opts,
+        );
+        let scene2 = j2e_sch_layout::layout_schematic_with_options(
+            &netlist,
+            &std::collections::HashMap::new(),
+            &opts,
+        );
+
+        let u1_syms: Vec<_> = scene1.symbols.iter().filter(|s| s.refdes == "U1").collect();
+        let unit_ids: Vec<_> = u1_syms.iter().filter_map(|s| s.unit_id.as_deref()).collect();
+        assert_eq!(unit_ids, expected_units, "{rel_path}: unit banks mismatch");
+
+        let total_u1_pins: usize = u1_syms.iter().map(|s| s.pins.len()).sum();
+        assert_eq!(total_u1_pins, expected_pins, "{rel_path}: 100% of pins must be rendered");
+
+        let nc = u1_syms
+            .iter()
+            .flat_map(|s| s.pins.iter())
+            .find(|p| p.name == nc_pin)
+            .expect("nc pin present");
+        assert!(nc.is_no_connect, "{rel_path}: {nc_pin} should be marked no_connect");
+
+        assert_no_overlap(&scene1);
+        assert_orthogonal_wires(&scene1);
+
+        let svg1 = render_svg(&scene1);
+        let svg2 = render_svg(&scene2);
+        assert_eq!(svg1, svg2, "{rel_path}: SVG render must be deterministic");
+        assert!(svg1.contains("pin-nc"), "{rel_path}: SVG must include pin-nc markers");
+        assert!(svg1.contains("pin-free"), "{rel_path}: SVG must include pin-free markers");
+    }
+}
