@@ -5,7 +5,7 @@ This file applies to **both Antigravity and Claude Code** and defines the non-ne
 
 ## 1. Non-Negotiable Architecture Invariants
 
-1. **Zero-XY Rule (Immutable)**: `.mao` files MUST NEVER store schematic `(x, y)` coordinates, display rotation angles, or wire segment geometry. Only semantic/electrical connectivity, constraints, and stable UIDs belong in `.mao`.
+1. **Zero-XY Rule (Immutable — No Schematic XY Files Anywhere)**: Neither `.mao` files NOR any schematic-related sidecar/layout files (e.g., `.j2e-layout.json`) may EVER persist schematic `(x, y)` coordinates, display rotation angles, or wire segment geometry. Only semantic/electrical connectivity, constraints, and stable UIDs belong in `.mao`. Just like Mermaid rendered from YAML/JSON, the platform computes 100% of the schematic view deterministically at render time, and `Ctrl+S` / explicit Refresh View regenerates the clean deterministic frame.
 2. **Stable UIDs**: Every component (`parts.<REF>.uid`) and sheet (`sheet_uid`) preserves stable UIDs (e.g., KiCad UUIDs on import) across refdes renames and multi-sheet sync.
 3. **Workspace Crates (5-Crate Separation)**:
    - `crates/j2e-core`: `.mao` parser/AST, wiring DSL, netlist compiler, ERC (`ERC001`–`ERC008`).

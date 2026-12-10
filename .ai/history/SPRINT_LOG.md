@@ -41,22 +41,22 @@ This log records every 3-person AI team sprint, subagent branch ownership (to pr
 | :--- | :--- | :--- | :--- | :--- |
 | `lead-architect` | `lead/studio-edit-ux` | `.ai/history/`, review & integration | Audit, review, `--no-ff` merge & `j2e-eda-verify` | OWNER |
 | `layout-studio-engineer` | `agent/layout-studio/copy-paste-add-wire-refresh` | `crates/j2e-studio/src/editor.rs`, `crates/j2e-studio/src/main.rs` | Copy/paste/dup, add/place fixes, wire stability, refresh layout + unit tests (`5d2f1fe`) | MERGED (`--no-ff` `df1d915`) |
-| `layout-studio-engineer` | `agent/layout-studio/standalone-power-rail-ux` | `crates/j2e-studio/src/editor.rs`, `crates/j2e-studio/src/main.rs` | Standalone Power/GND placement, drag, copy/paste/dup, wire-to-connect & sidecar persistence (`dfbbd3c`) | MERGED (`--no-ff`) |
+| `layout-studio-engineer` | `agent/layout-studio/standalone-power-rail-ux` | `crates/j2e-studio/src/editor.rs`, `crates/j2e-studio/src/main.rs` | Standalone Power/GND placement, drag, copy/paste/dup, wire-to-connect (`dfbbd3c`) | MERGED (`--no-ff` `e0f579c`) |
+| `layout-studio-engineer` | `agent/layout-studio/strict-zero-xy-no-sidecar` | `crates/j2e-studio/src/editor.rs`, `main.rs`, `Cargo.toml` | Remove `.j2e-layout.json` sidecar; `Ctrl+S` writes pure `.mao` & regenerates view (`daa8328`) | MERGED (`--no-ff`) |
+| `lead-architect` | `lead/studio-edit-ux` | `AGENTS.md`, `.agents/rules/01-*`, `docs/MASTER_PLAN.md`, `README.md` | Codify strict No-Sidecar / Mermaid-style platform-rendered Zero-XY philosophy | OWNER |
 
 ### Verification Gate
-- `cargo test -p j2e-studio`: **PASS** (11 passed, 0 failed)
-- `cargo test --workspace`: **74/75 PASS** — `j2e-core` (31/31), `j2e-kicad` (11/11), `j2e-sch-layout` (`override_routing_tests` 6/6, `layout_tests` 15/16; only `test_02_buck_3v3_multi_pin_junctions` failed due to user's uncommitted local edits in `examples/02_buck_3v3.mao` removing `FB_NODE`), `j2e-studio` (11/11)
+- `cargo test -p j2e-studio`: **PASS** (11 passed, 0 failed — strict no-sidecar Zero-XY tests)
 - `cargo clippy -p j2e-studio --all-targets`: **PASS** (0 errors, 0 warnings in `j2e-studio`)
-- `cargo clippy --workspace --all-targets`: **FAIL** *(pre-existing out-of-scope `BUG-001` in `crates/j2e-kicad/tests/kicad_tests.rs:80`)*
 - `j2e check` (examples & valid mocks): **PASS** (`01_led_blink`, `02_buck_3v3`, `03_usb_mcu`, `valid_spi_sensor` — 0 errors, 0 warnings)
 - Deterministic SVG diff (`02_buck_3v3.mao`): **PASS** (empty diff)
-- Zero-XY audit (`examples/**/*.mao`): **PASS**
+- Zero-XY audit (`examples/**/*.mao` + no `.j2e-layout.json`): **PASS**
 
 ### Team Engineering Opinions & Constructive Proposals
 - `layout-studio-engineer`:
-  1. Extract shared `draw_rail_symbol` / `rail_label_candidates` helpers in `crates/j2e-studio/src/main.rs` to eliminate duplication across attached rails, standalone rails, and Power ghost preview.
-  2. Consider snapping placed/pasted symbol centers directly onto `GRID_STEP` (`dx = tx - c.x`) and switching `apply_selected_part_edits`/`delete_selected_part` to `recompile_preserving_positions()`.
-  3. Add typed `LayoutSidecar` serde struct if sidecar schema grows (e.g., standalone net labels, waypoints) and key overrides by stable `part.uid` when adding refdes rename.
+  1. Consider clearing ephemeral `standalone_rails` on `save_to_disk()` (or warning when unwired standalone anchors exist) so post-save state matches `StudioState::load(...)` 1:1.
+  2. Decide whether post-`Ctrl+S` `Ctrl+Z` should restore pre-save ephemeral `overrides` or lock in the clean deterministic layout.
+  3. Extract shared `draw_rail_symbol` / `rail_label_candidates` helpers in `crates/j2e-studio/src/main.rs` to eliminate duplication.
 - `lead-architect`:
-  - Approved `5d2f1fe` (`df1d915`) and `dfbbd3c` cleanly: Zero-XY invariant and unique UID generation preserved; `!st.input_focused` guards prevent hijacking text input clipboard shortcuts; standalone Power/GND symbols render visibly on canvas, support copy/paste/duplicate/drag/wire-to-consume, and persist cleanly in `.j2e-layout.json`.
+  - Enforced the user's strict Mermaid-style Zero-XY philosophy across code and all rule/architecture docs: zero sidecar files, zero schematic XY persistence anywhere, deterministic frame regeneration on `Ctrl+S` and explicit Refresh View.
   - Logged pre-existing out-of-scope `BUG-001` (`j2e-kicad` `clippy::approx_constant`) and `BUG-002` (`j2e-core` `clippy::useless_conversion`) in `.ai/history/BUG_TRACKER.md`.

@@ -5,10 +5,12 @@ It treats hardware design as code: circuits are described in the human-readable,
 Git-friendly **`.mao`** format (YAML + a Mermaid-like wiring DSL), then automatically
 laid out, checked (ERC), rendered, and exchanged with KiCad.
 
-The core design invariant is the **Zero-XY Rule**: `.mao` files never store schematic
-coordinates or wire geometry — only semantic/electrical connectivity and stable UIDs.
-All placement is computed deterministically by the layout engine, which makes files
-perfect for `git diff`/merge, CI/CD, and AI agents.
+The core design invariant is the **Strict Zero-XY Rule**: neither `.mao` files nor any
+schematic-related sidecar files ever store schematic coordinates or wire geometry —
+only semantic/electrical connectivity and stable UIDs belong in `.mao`. Just like
+Mermaid rendered from YAML/JSON, 100% of schematic placement and routing is generated
+deterministically by the platform (`Ctrl+S` or Refresh View regenerates the clean frame),
+making files ideal for `git diff`/merge, CI/CD, and AI agents.
 
 ## Screenshots
 
@@ -141,7 +143,7 @@ long-term strategy: `.mao.pcb` high-speed PCB engine, physics sign-off
 Contributions are welcome! Please:
 
 1. Fork the repository and create a feature branch.
-2. Keep the **Zero-XY Rule** intact — `.mao` files must never store coordinates.
+2. Keep the **Strict Zero-XY Rule** intact — never store schematic coordinates in `.mao` or any schematic sidecar file.
 3. Add tests for new functionality (`cargo test --workspace` must pass).
 4. Open a Pull Request with a clear description of the change.
 
