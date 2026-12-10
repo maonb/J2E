@@ -1,0 +1,53 @@
+{
+  "j2e-team-session-start": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 ../.ai/hooks/session_start_team.py --platform antigravity",
+        "timeout": 5
+      }
+    ]
+  },
+  "j2e-zero-xy-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ../.ai/hooks/check_zero_xy.py --platform antigravity",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "j2e-protect-main-branch": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ../.ai/hooks/protect_main_branch.py --platform antigravity",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "j2e-post-edit-guard": {
+    "PostToolUse": [
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ../.ai/hooks/post_edit_guard.py --platform antigravity",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
