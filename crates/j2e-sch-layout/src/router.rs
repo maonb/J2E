@@ -23,6 +23,57 @@ fn push_unique(pts: &mut Vec<Point>, p: Point) {
     pts.push(p);
 }
 
+/// Deterministically nudge a vertical channel X coordinate to avoid overlapping symbol bodies.
+fn nudge_vertical_channel(candidate_x: f64, y1: f64, y2: f64, symbols: &[PlacedSymbol]) -> f64 {
+    const MARGIN: f64 = 12.0;
+    let seg_top = y1.min(y2);
+    let seg_bot = y1.max(y2);
+
+    if (seg_bot - seg_top).abs() < 1.0 {
+        return candidate_x;
+    }
+
+    let mut intervals: Vec<(f64, f64)> = Vec::new();
+    for sym in symbols {
+        if seg_bot > sym.bounds.y - MARGIN && seg_top < sym.bounds.bottom() + MARGIN {
+            intervals.push((sym.bounds.x - MARGIN, sym.bounds.right() + MARGIN));
+        }
+    }
+
+    if intervals.is_empty() {
+        return candidate_x;
+    }
+
+    intervals.sort_by(|a, b| {
+        a.0.partial_cmp(&b.0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
+    });
+
+    let mut merged: Vec<(f64, f64)> = Vec::new();
+    for (l, r) in intervals {
+        if let Some(last) = merged.last_mut() {
+            if l <= last.1 + 0.5 {
+                last.1 = last.1.max(r);
+                continue;
+            }
+        }
+        merged.push((l, r));
+    }
+
+    for (l, r) in &merged {
+        if candidate_x > *l && candidate_x < *r {
+            if (candidate_x - l) <= (r - candidate_x) {
+                return *l;
+            } else {
+                return *r;
+            }
+        }
+    }
+
+    candidate_x
+}
+
 /// Route orthogonal wires, rail symbols, junctions, and net labels for a placed schematic.
 pub fn route_schematic(
     netlist: &Netlist,
@@ -200,11 +251,12 @@ pub fn route_schematic(
                 // Orthogonal Z-route through midpoint channel
                 let lo = a.tip.x.min(b.tip.x);
                 let hi = a.tip.x.max(b.tip.x);
-                let mid_x = if hi - lo > 24.0 {
+                let raw_mid_x = if hi - lo > 24.0 {
                     ((a.tip.x + b.tip.x) / 2.0 + offset).clamp(lo + 12.0, hi - 12.0)
                 } else {
                     (lo + hi) / 2.0
                 };
+                let mid_x = nudge_vertical_channel(raw_mid_x, a.tip.y, b.tip.y, &symbols);
                 push_unique(&mut pts, Point::new(mid_x, a.tip.y));
                 push_unique(&mut pts, Point::new(mid_x, b.tip.y));
                 push_unique(&mut pts, b.tip);
@@ -232,12 +284,12 @@ pub fn route_schematic(
             // Multi-pin net (3+ pins): vertical trunk at channel X + horizontal branches to every pin.
             let avg_x: f64 =
                 net_pins.iter().map(|p| p.tip.x).sum::<f64>() / (net_pins.len() as f64);
-            let trunk_x = avg_x + offset;
             let min_y = net_pins.iter().map(|p| p.tip.y).fold(f64::INFINITY, f64::min);
             let max_y = net_pins
                 .iter()
                 .map(|p| p.tip.y)
                 .fold(f64::NEG_INFINITY, f64::max);
+            let trunk_x = nudge_vertical_channel(avg_x + offset, min_y, max_y, &symbols);
 
             // Vertical trunk
             if (max_y - min_y).abs() >= 1.0 {
@@ -304,5 +356,364 @@ pub fn route_schematic(
         junctions,
         rail_symbols,
         labels,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use indexmap::{IndexMap, IndexSet};
+    use j2e_core::netlist::{Netlist, PinRef, ResolvedNet};
+    use crate::scene::{Orientation, PinSide, PlacedPin, PlacedSymbol, Point, Rect, SymbolKind};
+
+    #[test]
+    fn z_route_nudges_mid_x_clear_of_blocking_symbol() {
+        // Build a minimal netlist with one 2-pin net SIG
+        let mut nets: IndexMap<String, ResolvedNet> = IndexMap::new();
+        nets.insert(
+            "SIG".to_string(),
+            ResolvedNet {
+                name: "SIG".to_string(),
+                is_rail: false,
+                pins: vec![
+                    PinRef {
+                        part: "R1".to_string(),
+                        pin: "2".to_string(),
+                    },
+                    PinRef {
+                        part: "R2".to_string(),
+                        pin: "1".to_string(),
+                    },
+                ],
+                attrs: IndexMap::new(),
+            },
+        );
+
+        let netlist = Netlist {
+            mao_version: "1.0".to_string(),
+            project: "test".to_string(),
+            description: None,
+            rails: IndexMap::new(),
+            parts: IndexMap::new(),
+            nets,
+            constraints: Vec::new(),
+            referenced_rails: IndexSet::new(),
+            compile_issues: Vec::new(),
+        };
+
+        // R1 with pin 2 at (40.0, 60.0)
+        let r1 = PlacedSymbol {
+            refdes: "R1".to_string(),
+            unit_id: Some("R1".to_string()),
+            unit_title: None,
+            value: Some("100".to_string()),
+            role: Some("resistor".to_string()),
+            kind: SymbolKind::Resistor,
+            orientation: Orientation::Horizontal,
+            bounds: Rect {
+                x: 20.0,
+                y: 40.0,
+                width: 40.0,
+                height: 40.0,
+            },
+            pins: vec![
+                PlacedPin {
+                    name: "1".to_string(),
+                    number: Some("1".to_string()),
+                    connected: true,
+                    is_no_connect: false,
+                    side: PinSide::Left,
+                    body_pt: Point::new(20.0, 60.0),
+                    tip_pt: Point::new(10.0, 60.0),
+                },
+                PlacedPin {
+                    name: "2".to_string(),
+                    number: Some("2".to_string()),
+                    connected: true,
+                    is_no_connect: false,
+                    side: PinSide::Right,
+                    body_pt: Point::new(60.0, 60.0),
+                    tip_pt: Point::new(40.0, 60.0),
+                },
+            ],
+        };
+
+        // R2 with pin 1 at (240.0, 160.0)
+        let r2 = PlacedSymbol {
+            refdes: "R2".to_string(),
+            unit_id: Some("R2".to_string()),
+            unit_title: None,
+            value: Some("200".to_string()),
+            role: Some("resistor".to_string()),
+            kind: SymbolKind::Resistor,
+            orientation: Orientation::Horizontal,
+            bounds: Rect {
+                x: 220.0,
+                y: 140.0,
+                width: 40.0,
+                height: 40.0,
+            },
+            pins: vec![
+                PlacedPin {
+                    name: "1".to_string(),
+                    number: Some("1".to_string()),
+                    connected: true,
+                    is_no_connect: false,
+                    side: PinSide::Left,
+                    body_pt: Point::new(220.0, 160.0),
+                    tip_pt: Point::new(240.0, 160.0),
+                },
+                PlacedPin {
+                    name: "2".to_string(),
+                    number: Some("2".to_string()),
+                    connected: true,
+                    is_no_connect: false,
+                    side: PinSide::Right,
+                    body_pt: Point::new(260.0, 160.0),
+                    tip_pt: Point::new(270.0, 160.0),
+                },
+            ],
+        };
+
+        // Blocking symbol U1 with bounds x:100..170, y:40..180
+        let u1 = PlacedSymbol {
+            refdes: "U1".to_string(),
+            unit_id: Some("U1".to_string()),
+            unit_title: None,
+            value: Some("74HC04".to_string()),
+            role: Some("ic".to_string()),
+            kind: SymbolKind::IcBox,
+            orientation: Orientation::Horizontal,
+            bounds: Rect {
+                x: 100.0,
+                y: 40.0,
+                width: 70.0,
+                height: 140.0,
+            },
+            pins: vec![],
+        };
+
+        let symbols = vec![r1, r2, u1];
+
+        let scene = route_schematic(&netlist, symbols);
+
+        // Find the wire for net SIG
+        let wire = scene
+            .wires
+            .iter()
+            .find(|w| w.net == "SIG")
+            .expect("SIG wire should exist");
+
+        // The wire should have 4 points: [start, (mid_x, y1), (mid_x, y2), end]
+        assert_eq!(wire.points.len(), 4, "Z-route should have 4 points");
+
+        let start = wire.points[0];
+        let mid1 = wire.points[1];
+        let mid2 = wire.points[2];
+        let end = wire.points[3];
+
+        // Verify start and end match pin tips
+        assert!((start.x - 40.0).abs() < 0.01 && (start.y - 60.0).abs() < 0.01);
+        assert!((end.x - 240.0).abs() < 0.01 && (end.y - 160.0).abs() < 0.01);
+
+        // Verify mid points share the same x
+        let mid_x = mid1.x;
+        assert!((mid1.x - mid2.x).abs() < 0.01, "mid points should share x");
+        assert!((mid1.y - 60.0).abs() < 0.01, "mid1 y should be 60.0");
+        assert!((mid2.y - 160.0).abs() < 0.01, "mid2 y should be 160.0");
+
+        // Every segment must be orthogonal
+        for i in 0..wire.points.len() - 1 {
+            let p1 = wire.points[i];
+            let p2 = wire.points[i + 1];
+            let dx = (p1.x - p2.x).abs();
+            let dy = (p1.y - p2.y).abs();
+            assert!(
+                dx < 0.01 || dy < 0.01,
+                "Segment {}-{} is not orthogonal: dx={}, dy={}",
+                i,
+                i + 1,
+                dx,
+                dy
+            );
+        }
+
+        // mid_x must clear U1's bounds (x:100..170) by at least 12.0 px
+        // Forbidden interval: [100.0 - 12.0, 170.0 + 12.0] = [88.0, 182.0]
+        assert!(
+            mid_x <= 100.0 - 12.0 + 1e-6 || mid_x >= 170.0 + 12.0 - 1e-6,
+            "mid_x {} should clear U1 bounds [88.0, 182.0]",
+            mid_x
+        );
+    }
+
+    #[test]
+    fn multi_unit_bank_wire_does_not_cross_sibling_unit_body() {
+        // Build a minimal netlist with one 2-pin net connecting U1.PA0 to R1.1
+        let mut nets: IndexMap<String, ResolvedNet> = IndexMap::new();
+        nets.insert(
+            "SIG".to_string(),
+            ResolvedNet {
+                name: "SIG".to_string(),
+                is_rail: false,
+                pins: vec![
+                    PinRef {
+                        part: "U1".to_string(),
+                        pin: "PA0".to_string(),
+                    },
+                    PinRef {
+                        part: "R1".to_string(),
+                        pin: "1".to_string(),
+                    },
+                ],
+                attrs: IndexMap::new(),
+            },
+        );
+
+        let netlist = Netlist {
+            mao_version: "1.0".to_string(),
+            project: "test".to_string(),
+            description: None,
+            rails: IndexMap::new(),
+            parts: IndexMap::new(),
+            nets,
+            constraints: Vec::new(),
+            referenced_rails: IndexSet::new(),
+            compile_issues: Vec::new(),
+        };
+
+        // U1A: bounds x:20..90, y:40..120, pin PA0 at tip (108.0, 60.0)
+        let u1a = PlacedSymbol {
+            refdes: "U1".to_string(),
+            unit_id: Some("U1A".to_string()),
+            unit_title: None,
+            value: Some("STM32".to_string()),
+            role: Some("mcu".to_string()),
+            kind: SymbolKind::IcBox,
+            orientation: Orientation::Horizontal,
+            bounds: Rect {
+                x: 20.0,
+                y: 40.0,
+                width: 70.0,
+                height: 80.0,
+            },
+            pins: vec![PlacedPin {
+                name: "PA0".to_string(),
+                number: Some("1".to_string()),
+                connected: true,
+                is_no_connect: false,
+                side: PinSide::Right,
+                body_pt: Point::new(90.0, 60.0),
+                tip_pt: Point::new(108.0, 60.0),
+            }],
+        };
+
+        // U1B: bounds x:140..220, y:50..190 (blocking symbol)
+        let u1b = PlacedSymbol {
+            refdes: "U1".to_string(),
+            unit_id: Some("U1B".to_string()),
+            unit_title: None,
+            value: Some("STM32".to_string()),
+            role: Some("mcu".to_string()),
+            kind: SymbolKind::IcBox,
+            orientation: Orientation::Horizontal,
+            bounds: Rect {
+                x: 140.0,
+                y: 50.0,
+                width: 80.0,
+                height: 140.0,
+            },
+            pins: vec![],
+        };
+
+        // R1: bounds x:260..300, y:140..180, pin 1 at tip (242.0, 160.0)
+        let r1 = PlacedSymbol {
+            refdes: "R1".to_string(),
+            unit_id: Some("R1".to_string()),
+            unit_title: None,
+            value: Some("100".to_string()),
+            role: Some("resistor".to_string()),
+            kind: SymbolKind::Resistor,
+            orientation: Orientation::Horizontal,
+            bounds: Rect {
+                x: 260.0,
+                y: 140.0,
+                width: 40.0,
+                height: 40.0,
+            },
+            pins: vec![
+                PlacedPin {
+                    name: "1".to_string(),
+                    number: Some("1".to_string()),
+                    connected: true,
+                    is_no_connect: false,
+                    side: PinSide::Left,
+                    body_pt: Point::new(260.0, 160.0),
+                    tip_pt: Point::new(242.0, 160.0),
+                },
+                PlacedPin {
+                    name: "2".to_string(),
+                    number: Some("2".to_string()),
+                    connected: true,
+                    is_no_connect: false,
+                    side: PinSide::Right,
+                    body_pt: Point::new(300.0, 160.0),
+                    tip_pt: Point::new(310.0, 160.0),
+                },
+            ],
+        };
+
+        let symbols = vec![u1a, u1b, r1];
+
+        let scene = route_schematic(&netlist, symbols);
+
+        // Find the wire for net SIG
+        let wire = scene
+            .wires
+            .iter()
+            .find(|w| w.net == "SIG")
+            .expect("SIG wire should exist");
+
+        // The wire should have 4 points for a Z-route
+        assert_eq!(wire.points.len(), 4, "Z-route should have 4 points");
+
+        let start = wire.points[0];
+        let mid1 = wire.points[1];
+        let mid2 = wire.points[2];
+        let end = wire.points[3];
+
+        // Verify start and end match pin tips
+        assert!((start.x - 108.0).abs() < 0.01 && (start.y - 60.0).abs() < 0.01);
+        assert!((end.x - 242.0).abs() < 0.01 && (end.y - 160.0).abs() < 0.01);
+
+        // Verify mid points share the same x
+        let trunk_x = mid1.x;
+        assert!((mid1.x - mid2.x).abs() < 0.01, "mid points should share x");
+        assert!((mid1.y - 60.0).abs() < 0.01, "mid1 y should be 60.0");
+        assert!((mid2.y - 160.0).abs() < 0.01, "mid2 y should be 160.0");
+
+        // Every segment must be orthogonal
+        for i in 0..wire.points.len() - 1 {
+            let p1 = wire.points[i];
+            let p2 = wire.points[i + 1];
+            let dx = (p1.x - p2.x).abs();
+            let dy = (p1.y - p2.y).abs();
+            assert!(
+                dx < 0.01 || dy < 0.01,
+                "Segment {}-{} is not orthogonal: dx={}, dy={}",
+                i,
+                i + 1,
+                dx,
+                dy
+            );
+        }
+
+        // The vertical segment X (trunk_x) must clear U1B's bounds (x:140..220) by at least 12.0 px
+        // Forbidden interval: [140.0 - 12.0, 220.0 + 12.0] = [128.0, 232.0]
+        assert!(
+            trunk_x <= 140.0 - 12.0 + 1e-6 || trunk_x >= 220.0 + 12.0 - 1e-6,
+            "trunk_x {} should clear U1B bounds [128.0, 232.0]",
+            trunk_x
+        );
     }
 }
