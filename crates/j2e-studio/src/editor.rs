@@ -77,10 +77,30 @@ impl WireTarget {
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct StandaloneRail {
+    pub id: usize,
+    pub rail_name: String,
+    pub is_ground: bool,
+    pub pos: Point,
+}
+
+#[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant)]
+pub enum ClipboardItem {
+    Part(PartClipboard),
+    Rail {
+        rail_name: String,
+        is_ground: bool,
+        source_pos: Option<Point>,
+    },
+}
+
 #[derive(Debug, Clone)]
 pub struct UndoSnapshot {
     pub doc: MaoDocument,
     pub overrides: HashMap<String, PartPlacementOverride>,
+    pub standalone_rails: Vec<StandaloneRail>,
 }
 
 #[derive(Debug, Clone)]
@@ -164,12 +184,26 @@ pub struct StudioState {
     pub new_rail_volt: TextEdit,
 
     // Copy/Paste clipboard for parts
-    pub clipboard: Option<PartClipboard>,
+    pub clipboard: Option<ClipboardItem>,
     pub paste_count: usize,
+
+    pub standalone_rails: Vec<StandaloneRail>,
+    pub next_standalone_rail_id: usize,
+    pub selected_standalone_rail: Option<usize>,
+    pub hovered_standalone_rail: Option<usize>,
+    pub dragging_standalone_rail: Option<usize>,
+    pub drag_rail_origin: Point,
 }
 
 pub fn snap_to_grid(v: f64) -> f64 {
     (v / GRID_STEP).round() * GRID_STEP
+}
+
+pub fn is_ground_rail_name(name: &str) -> bool {
+    matches!(
+        name.to_uppercase().as_str(),
+        "GND" | "AGND" | "DGND" | "PGND" | "VSS" | "GNDA" | "GNDD"
+    )
 }
 
 /// Suggest the next free refdes by incrementing the trailing digits of `base_refdes`
@@ -366,6 +400,12 @@ impl StudioState {
             new_rail_volt: TextEdit::new("1.8V"),
             clipboard: None,
             paste_count: 0,
+            standalone_rails: Vec::new(),
+            next_standalone_rail_id: 1,
+            selected_standalone_rail: None,
+            hovered_standalone_rail: None,
+            dragging_standalone_rail: None,
+            drag_rail_origin: Point::new(0.0, 0.0),
         };
         s.reload_from_disk();
         s.fit_to_viewport();
@@ -379,6 +419,7 @@ impl StudioState {
         self.wire_waypoints.clear();
         self.wire_started_this_press = false;
         self.dragging_part = None;
+        self.dragging_standalone_rail = None;
         self.drag_undo_pushed = false;
         self.pan_active = false;
         self.status_msg = match tool {
@@ -410,10 +451,10 @@ impl StudioState {
         } else {
             Point::new(last.x, target.y)
         };
-        if (elbow.x - last.x).abs() > 1.0 || (elbow.y - last.y).abs() > 1.0 {
-            if (elbow.x - target.x).abs() > 1.0 || (elbow.y - target.y).abs() > 1.0 {
-                self.wire_waypoints.push(elbow);
-            }
+        if ((elbow.x - last.x).abs() > 1.0 || (elbow.y - last.y).abs() > 1.0)
+            && ((elbow.x - target.x).abs() > 1.0 || (elbow.y - target.y).abs() > 1.0)
+        {
+            self.wire_waypoints.push(elbow);
         }
         self.wire_waypoints.push(target);
         self.status_msg = format!(
@@ -442,10 +483,45 @@ impl StudioState {
 
     pub fn load_sidecar_overrides(&mut self) {
         let sidecar = layout_sidecar_path(&self.file_path);
-        if let Ok(raw) = std::fs::read_to_string(&sidecar) {
-            if let Ok(map) = serde_json::from_str::<HashMap<String, PartPlacementOverride>>(&raw) {
+        let Ok(raw) = std::fs::read_to_string(&sidecar) else {
+            return;
+        };
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+            return;
+        };
+        if let Some(ov_val) = val.get("overrides").filter(|v| v.is_object()) {
+            if let Ok(map) = serde_json::from_value::<HashMap<String, PartPlacementOverride>>(ov_val.clone()) {
                 self.overrides = map;
             }
+            if let Some(arr) = val.get("standalone_rails").and_then(|v| v.as_array()) {
+                self.standalone_rails.clear();
+                self.next_standalone_rail_id = 1;
+                for item in arr {
+                    let Some(rail_name) = item.get("rail_name").and_then(|v| v.as_str()) else {
+                        continue;
+                    };
+                    let Some(x) = item.get("x").and_then(|v| v.as_f64()) else {
+                        continue;
+                    };
+                    let Some(y) = item.get("y").and_then(|v| v.as_f64()) else {
+                        continue;
+                    };
+                    let is_ground = item
+                        .get("is_ground")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or_else(|| is_ground_rail_name(rail_name));
+                    let id = self.next_standalone_rail_id;
+                    self.next_standalone_rail_id += 1;
+                    self.standalone_rails.push(StandaloneRail {
+                        id,
+                        rail_name: rail_name.to_string(),
+                        is_ground,
+                        pos: Point::new(x, y),
+                    });
+                }
+            }
+        } else if let Ok(map) = serde_json::from_value::<HashMap<String, PartPlacementOverride>>(val) {
+            self.overrides = map;
         }
     }
 
@@ -470,6 +546,11 @@ impl StudioState {
         self.undo_stack.clear();
         self.redo_stack.clear();
         self.overrides.clear();
+        self.standalone_rails.clear();
+        self.next_standalone_rail_id = 1;
+        self.selected_standalone_rail = None;
+        self.hovered_standalone_rail = None;
+        self.dragging_standalone_rail = None;
         self.paste_count = 0;
         self.load_sidecar_overrides();
         self.reload_from_disk();
@@ -479,7 +560,7 @@ impl StudioState {
     }
 
     pub fn reload_from_disk(&mut self) {
-        if self.overrides.is_empty() && self.reload_count == 0 {
+        if self.overrides.is_empty() && self.standalone_rails.is_empty() && self.reload_count == 0 {
             self.load_sidecar_overrides();
         }
         self.last_mtime = std::fs::metadata(&self.file_path)
@@ -577,6 +658,7 @@ impl StudioState {
             self.undo_stack.push(UndoSnapshot {
                 doc: doc.clone(),
                 overrides: self.overrides.clone(),
+                standalone_rails: self.standalone_rails.clone(),
             });
             if self.undo_stack.len() > 60 {
                 self.undo_stack.remove(0);
@@ -591,10 +673,19 @@ impl StudioState {
                 self.redo_stack.push(UndoSnapshot {
                     doc: curr_doc,
                     overrides: self.overrides.clone(),
+                    standalone_rails: self.standalone_rails.clone(),
                 });
             }
             self.doc = Some(prev.doc);
             self.overrides = prev.overrides;
+            self.standalone_rails = prev.standalone_rails;
+            self.dragging_standalone_rail = None;
+            if self.selected_standalone_rail.is_some_and(|id| !self.standalone_rails.iter().any(|r| r.id == id)) {
+                self.selected_standalone_rail = None;
+            }
+            self.next_standalone_rail_id = self.next_standalone_rail_id.max(
+                self.standalone_rails.iter().map(|r| r.id + 1).max().unwrap_or(1)
+            );
             self.dirty = true;
             self.recompile_from_doc();
             self.sync_selected_part_form();
@@ -608,10 +699,19 @@ impl StudioState {
                 self.undo_stack.push(UndoSnapshot {
                     doc: curr_doc,
                     overrides: self.overrides.clone(),
+                    standalone_rails: self.standalone_rails.clone(),
                 });
             }
             self.doc = Some(next.doc);
             self.overrides = next.overrides;
+            self.standalone_rails = next.standalone_rails;
+            self.dragging_standalone_rail = None;
+            if self.selected_standalone_rail.is_some_and(|id| !self.standalone_rails.iter().any(|r| r.id == id)) {
+                self.selected_standalone_rail = None;
+            }
+            self.next_standalone_rail_id = self.next_standalone_rail_id.max(
+                self.standalone_rails.iter().map(|r| r.id + 1).max().unwrap_or(1)
+            );
             self.dirty = true;
             self.recompile_from_doc();
             self.sync_selected_part_form();
@@ -644,8 +744,24 @@ impl StudioState {
                     // Persist interactive visual layout overrides in a separate sidecar JSON
                     // so `.mao` stays strictly Zero-XY while preserving user arrangement.
                     let sidecar = layout_sidecar_path(&self.file_path);
-                    let layout_note = if !self.overrides.is_empty() {
-                        if let Ok(json) = serde_json::to_string_pretty(&self.overrides) {
+                    let layout_note = if !self.overrides.is_empty() || !self.standalone_rails.is_empty() {
+                        let rails_json: Vec<serde_json::Value> = self
+                            .standalone_rails
+                            .iter()
+                            .map(|sr| {
+                                serde_json::json!({
+                                    "rail_name": sr.rail_name,
+                                    "is_ground": sr.is_ground,
+                                    "x": sr.pos.x,
+                                    "y": sr.pos.y,
+                                })
+                            })
+                            .collect();
+                        let payload = serde_json::json!({
+                            "overrides": self.overrides,
+                            "standalone_rails": rails_json,
+                        });
+                        if let Ok(json) = serde_json::to_string_pretty(&payload) {
                             let _ = std::fs::write(&sidecar, json);
                         }
                         " (+ layout sidecar)"
@@ -666,6 +782,7 @@ impl StudioState {
 
     pub fn select_part(&mut self, refdes: Option<String>) {
         self.selected_net = None;
+        self.selected_standalone_rail = None;
         self.selected_part = refdes;
         self.sync_selected_part_form();
     }
@@ -696,111 +813,197 @@ impl StudioState {
         self.status_msg = format!("Rotated {refdes} to {deg}°");
     }
 
-    /// Copy the currently selected part (definition + rotation + position) to the clipboard (`Ctrl+C`).
-    pub fn copy_selected_part(&mut self) -> bool {
-        let Some(refdes) = self.selected_part.clone() else {
-            self.status_msg = "Select a component first to copy [Ctrl+C]".to_string();
-            return false;
-        };
-        let Some(part) = self.doc.as_ref().and_then(|d| d.parts.get(&refdes)) else {
-            self.status_msg = format!("Part '{refdes}' not found in document");
-            return false;
-        };
-        let mut part = part.clone();
-        part.uid = None;
-        let rotation_steps = self
-            .overrides
-            .get(&refdes)
-            .map(|o| o.rotation_steps % 4)
-            .unwrap_or(0);
-        let source_center = self
-            .scene
-            .as_ref()
-            .and_then(|sc| sc.symbols.iter().find(|s| s.refdes == refdes))
-            .map(|s| s.bounds.center());
-        self.clipboard = Some(PartClipboard {
-            source_refdes: refdes.clone(),
-            part,
-            rotation_steps,
-            source_center,
-        });
-        self.paste_count = 0;
-        self.status_msg = format!("Copied part {refdes}");
-        true
+    /// Copy the currently selected part, standalone rail, or attached rail net to the clipboard (`Ctrl+C`).
+    pub fn copy_selected(&mut self) -> bool {
+        if let Some(refdes) = self.selected_part.clone() {
+            let Some(part) = self.doc.as_ref().and_then(|d| d.parts.get(&refdes)) else {
+                self.status_msg = format!("Part '{refdes}' not found in document");
+                return false;
+            };
+            let mut part = part.clone();
+            part.uid = None;
+            let rotation_steps = self
+                .overrides
+                .get(&refdes)
+                .map(|o| o.rotation_steps % 4)
+                .unwrap_or(0);
+            let source_center = self
+                .scene
+                .as_ref()
+                .and_then(|sc| sc.symbols.iter().find(|s| s.refdes == refdes))
+                .map(|s| s.bounds.center());
+            self.clipboard = Some(ClipboardItem::Part(PartClipboard {
+                source_refdes: refdes.clone(),
+                part,
+                rotation_steps,
+                source_center,
+            }));
+            self.paste_count = 0;
+            self.status_msg = format!("Copied part {refdes}");
+            return true;
+        }
+        if let Some(id) = self.selected_standalone_rail {
+            if let Some(sr) = self.standalone_rails.iter().find(|r| r.id == id).cloned() {
+                self.clipboard = Some(ClipboardItem::Rail {
+                    rail_name: sr.rail_name.clone(),
+                    is_ground: sr.is_ground,
+                    source_pos: Some(sr.pos),
+                });
+                self.paste_count = 0;
+                self.status_msg = format!("Copied rail({})", sr.rail_name);
+                return true;
+            }
+        }
+        if let Some(net_name) = self.selected_net.clone() {
+            let is_rail = self.doc.as_ref().is_some_and(|d| d.rails.contains_key(&net_name))
+                || self
+                    .netlist
+                    .as_ref()
+                    .and_then(|nl| nl.nets.get(&net_name))
+                    .is_some_and(|n| n.is_rail);
+            if is_rail {
+                let is_ground = self
+                    .doc
+                    .as_ref()
+                    .and_then(|d| d.rails.get(&net_name))
+                    .map(|r| r.reference)
+                    .unwrap_or_else(|| is_ground_rail_name(&net_name));
+                let source_pos = self
+                    .scene
+                    .as_ref()
+                    .and_then(|sc| sc.rail_symbols.iter().find(|rs| rs.rail_name == net_name))
+                    .map(|rs| rs.pos);
+                self.clipboard = Some(ClipboardItem::Rail {
+                    rail_name: net_name.clone(),
+                    is_ground,
+                    source_pos,
+                });
+                self.paste_count = 0;
+                self.status_msg = format!("Copied rail({net_name})");
+                return true;
+            }
+        }
+        self.status_msg = "Select a component or Power/GND rail first to copy [Ctrl+C]".to_string();
+        false
     }
 
-    /// Paste the clipboard part at `target_world` (or offset from source position) (`Ctrl+V`).
+    /// Copy the currently selected part (definition + rotation + position) to the clipboard (`Ctrl+C`).
+    #[allow(dead_code)]
+    pub fn copy_selected_part(&mut self) -> bool {
+        self.copy_selected()
+    }
+
+    /// Paste the clipboard item at `target_world` (or offset from source position) (`Ctrl+V`).
     pub fn paste_part(&mut self, target_world: Option<(f64, f64)>) -> Option<String> {
         let Some(clip) = self.clipboard.clone() else {
             self.status_msg = "Clipboard is empty — copy a part first [Ctrl+C]".to_string();
             return None;
         };
-        let Some(doc) = &self.doc else {
-            return None;
-        };
-        let new_ref = next_available_refdes(doc, &clip.source_refdes);
-        let new_uid = generate_unique_part_uid(doc, &new_ref);
-        self.push_undo();
-        let mut part = clip.part.clone();
-        part.uid = Some(new_uid);
-        self.doc
-            .as_mut()
-            .unwrap()
-            .parts
-            .insert(new_ref.clone(), part);
-        self.recompile_preserving_positions();
-        self.paste_count += 1;
-        let target_center = target_world
-            .map(|(wx, wy)| (snap_to_grid(wx), snap_to_grid(wy)))
-            .or_else(|| {
-                clip.source_center.map(|c| {
-                    let off = 48.0 * self.paste_count as f64;
-                    (snap_to_grid(c.x + off), snap_to_grid(c.y + off))
-                })
-            });
-        if let Some((tx, ty)) = target_center {
-            if let Some(sym) = self
-                .scene
-                .as_ref()
-                .and_then(|sc| sc.symbols.iter().find(|s| s.refdes == new_ref))
-            {
-                let c = sym.bounds.center();
-                let dx = snap_to_grid(tx - c.x);
-                let dy = snap_to_grid(ty - c.y);
-                self.overrides.insert(
-                    new_ref.clone(),
-                    PartPlacementOverride {
-                        dx,
-                        dy,
-                        rotation_steps: clip.rotation_steps,
-                    },
-                );
-                self.relayout_only();
+        match clip {
+            ClipboardItem::Part(clip) => {
+                let Some(doc) = &self.doc else {
+                    return None;
+                };
+                let new_ref = next_available_refdes(doc, &clip.source_refdes);
+                let new_uid = generate_unique_part_uid(doc, &new_ref);
+                self.push_undo();
+                let mut part = clip.part.clone();
+                part.uid = Some(new_uid);
+                self.doc
+                    .as_mut()
+                    .unwrap()
+                    .parts
+                    .insert(new_ref.clone(), part);
+                self.recompile_preserving_positions();
+                self.paste_count += 1;
+                let target_center = target_world
+                    .map(|(wx, wy)| (snap_to_grid(wx), snap_to_grid(wy)))
+                    .or_else(|| {
+                        clip.source_center.map(|c| {
+                            let off = 48.0 * self.paste_count as f64;
+                            (snap_to_grid(c.x + off), snap_to_grid(c.y + off))
+                        })
+                    });
+                if let Some((tx, ty)) = target_center {
+                    if let Some(sym) = self
+                        .scene
+                        .as_ref()
+                        .and_then(|sc| sc.symbols.iter().find(|s| s.refdes == new_ref))
+                    {
+                        let c = sym.bounds.center();
+                        let dx = snap_to_grid(tx - c.x);
+                        let dy = snap_to_grid(ty - c.y);
+                        self.overrides.insert(
+                            new_ref.clone(),
+                            PartPlacementOverride {
+                                dx,
+                                dy,
+                                rotation_steps: clip.rotation_steps,
+                            },
+                        );
+                        self.relayout_only();
+                    }
+                } else if clip.rotation_steps != 0 {
+                    self.overrides.insert(
+                        new_ref.clone(),
+                        PartPlacementOverride {
+                            dx: 0.0,
+                            dy: 0.0,
+                            rotation_steps: clip.rotation_steps,
+                        },
+                    );
+                    self.relayout_only();
+                }
+                self.dirty = true;
+                self.select_part(Some(new_ref.clone()));
+                self.status_msg = format!("Pasted part {new_ref}");
+                Some(new_ref)
             }
-        } else if clip.rotation_steps != 0 {
-            self.overrides.insert(
-                new_ref.clone(),
-                PartPlacementOverride {
-                    dx: 0.0,
-                    dy: 0.0,
-                    rotation_steps: clip.rotation_steps,
-                },
-            );
-            self.relayout_only();
+            ClipboardItem::Rail {
+                rail_name,
+                is_ground,
+                source_pos,
+            } => {
+                self.doc.as_ref()?;
+                self.paste_count += 1;
+                let (tx, ty) = target_world
+                    .map(|(wx, wy)| (snap_to_grid(wx), snap_to_grid(wy)))
+                    .or_else(|| {
+                        source_pos.map(|p| {
+                            let off = 48.0 * self.paste_count as f64;
+                            (snap_to_grid(p.x + off), snap_to_grid(p.y + off))
+                        })
+                    })
+                    .unwrap_or_else(|| {
+                        let (wx, wy) = self.screen_to_world(
+                            self.viewport_size[0].max(320.0) * 0.5,
+                            self.viewport_size[1].max(240.0) * 0.5,
+                        );
+                        (snap_to_grid(wx), snap_to_grid(wy))
+                    });
+                if self.place_standalone_rail(&rail_name, tx, ty).is_some() {
+                    let kind = if is_ground { "GND" } else { "PWR" };
+                    self.status_msg = format!("Pasted standalone {kind} rail({rail_name})");
+                    Some(rail_name)
+                } else {
+                    None
+                }
+            }
         }
-        self.dirty = true;
-        self.select_part(Some(new_ref.clone()));
-        self.status_msg = format!("Pasted part {new_ref}");
-        Some(new_ref)
     }
 
-    /// Duplicate the currently selected part in place (`Ctrl+D`).
-    pub fn duplicate_selected_part(&mut self) -> Option<String> {
-        if self.copy_selected_part() {
+    /// Duplicate the currently selected part, standalone rail, or attached rail net in place (`Ctrl+D`).
+    pub fn duplicate_selected(&mut self) -> Option<String> {
+        if self.copy_selected() {
             self.paste_part(None)
         } else {
             None
         }
+    }
+
+    /// Duplicate the currently selected part in place (`Ctrl+D`).
+    pub fn duplicate_selected_part(&mut self) -> Option<String> {
+        self.duplicate_selected()
     }
 
     /// Discard all interactive layout overrides and re-run the automatic layout (`Ctrl+L`).
@@ -813,6 +1016,7 @@ impl StudioState {
         }
         self.cancel_wire();
         self.dragging_part = None;
+        self.dragging_standalone_rail = None;
         self.drag_undo_pushed = false;
         self.recompile_from_doc();
         self.fit_to_viewport();
@@ -875,7 +1079,7 @@ impl StudioState {
         let from = normalize(from);
         let to = normalize(to);
 
-        let (expr, ensure_rail, msg) = match (from, to) {
+        let (expr, ensure_rail, consumed_rail, msg) = match (from, to) {
             (WireTarget::Pin(p1, _), WireTarget::Pin(p2, _)) => {
                 if let (Some(n1), Some(n2)) = (self.find_net_of_pin(&p1), self.find_net_of_pin(&p2)) {
                     if n1 == n2 {
@@ -883,10 +1087,15 @@ impl StudioState {
                         return;
                     }
                 }
-                (format!("{p1} --> {p2}"), None, format!("Wired {p1} --> {p2}"))
+                (
+                    format!("{p1} --> {p2}"),
+                    None,
+                    None,
+                    format!("Wired {p1} --> {p2}"),
+                )
             }
-            (WireTarget::Pin(pin, _), WireTarget::Rail(rail, _))
-            | (WireTarget::Rail(rail, _), WireTarget::Pin(pin, _)) => {
+            (WireTarget::Pin(pin, _), WireTarget::Rail(rail, pt))
+            | (WireTarget::Rail(rail, pt), WireTarget::Pin(pin, _)) => {
                 if self.find_net_of_pin(&pin).as_deref() == Some(rail.as_str()) {
                     self.status_msg = format!("{pin} is already connected to rail({rail})");
                     return;
@@ -894,6 +1103,7 @@ impl StudioState {
                 (
                     format!("{pin} --> rail({rail})"),
                     Some(rail.clone()),
+                    Some((rail.clone(), pt)),
                     format!("Wired {pin} --> rail({rail})"),
                 )
             }
@@ -912,10 +1122,10 @@ impl StudioState {
                 } else {
                     format!("{pin} --[{net_name}]--> {anchor}")
                 };
-                (expr, None, format!("Tapped {pin} onto net '{net_name}'"))
+                (expr, None, None, format!("Tapped {pin} onto net '{net_name}'"))
             }
-            (WireTarget::Net(net_name, _), WireTarget::Rail(rail, _))
-            | (WireTarget::Rail(rail, _), WireTarget::Net(net_name, _)) => {
+            (WireTarget::Net(net_name, _), WireTarget::Rail(rail, pt))
+            | (WireTarget::Rail(rail, pt), WireTarget::Net(net_name, _)) => {
                 let Some(anchor) = self.find_anchor_pin_for_net(&net_name, None) else {
                     self.status_msg = format!("Net '{net_name}' has no pin to connect to rail({rail})");
                     return;
@@ -923,6 +1133,7 @@ impl StudioState {
                 (
                     format!("{anchor} --> rail({rail})"),
                     Some(rail.clone()),
+                    Some((rail.clone(), pt)),
                     format!("Connected net '{net_name}' --> rail({rail})"),
                 )
             }
@@ -940,7 +1151,7 @@ impl StudioState {
                 } else {
                     format!("{a1} --> {a2}")
                 };
-                (expr, None, format!("Merged nets '{n1}' + '{n2}'"))
+                (expr, None, None, format!("Merged nets '{n1}' + '{n2}'"))
             }
             (WireTarget::Rail(r1, _), WireTarget::Rail(r2, _)) => {
                 self.status_msg = format!("Cannot short two power rails ({r1} <-> {r2}) directly");
@@ -951,7 +1162,7 @@ impl StudioState {
         self.push_undo();
         if let Some(doc) = &mut self.doc {
             if let Some(rail) = ensure_rail {
-                let is_ref = matches!(rail.to_uppercase().as_str(), "GND" | "AGND" | "DGND" | "VSS");
+                let is_ref = is_ground_rail_name(&rail);
                 doc.rails.entry(rail).or_insert_with(|| RailDef {
                     voltage: None,
                     tolerance: None,
@@ -960,6 +1171,25 @@ impl StudioState {
                 });
             }
             doc.nets.push(expr);
+        }
+        if let Some((rail_name, pt)) = consumed_rail {
+            self.standalone_rails.retain(|sr| {
+                !(sr.rail_name == rail_name
+                    && (sr.pos.x - pt.x).abs() < 1.0
+                    && (sr.pos.y - pt.y).abs() < 1.0)
+            });
+            if self
+                .selected_standalone_rail
+                .is_some_and(|id| !self.standalone_rails.iter().any(|r| r.id == id))
+            {
+                self.selected_standalone_rail = None;
+            }
+            if self
+                .hovered_standalone_rail
+                .is_some_and(|id| !self.standalone_rails.iter().any(|r| r.id == id))
+            {
+                self.hovered_standalone_rail = None;
+            }
         }
         self.dirty = true;
         self.recompile_preserving_positions();
@@ -1069,7 +1299,7 @@ impl StudioState {
         }
         self.push_undo();
         if let Some(doc) = &mut self.doc {
-            let is_ref = matches!(rail.to_uppercase().as_str(), "GND" | "AGND" | "DGND" | "VSS");
+            let is_ref = is_ground_rail_name(&rail);
             doc.rails.entry(rail.clone()).or_insert_with(|| RailDef {
                 voltage: None,
                 tolerance: None,
@@ -1081,6 +1311,46 @@ impl StudioState {
         self.dirty = true;
         self.recompile_preserving_positions();
         self.status_msg = format!("Connected {pin} --> rail({rail})");
+    }
+
+    /// Place a standalone Power/GND rail symbol at a clicked canvas world coordinate.
+    pub fn place_standalone_rail(&mut self, rail_name: &str, wx: f64, wy: f64) -> Option<usize> {
+        let rail_name = rail_name.trim();
+        if rail_name.is_empty() || self.doc.is_none() {
+            return None;
+        }
+        let is_ground = self
+            .doc
+            .as_ref()
+            .and_then(|d| d.rails.get(rail_name))
+            .map(|r| r.reference)
+            .unwrap_or_else(|| is_ground_rail_name(rail_name));
+        self.push_undo();
+        if let Some(doc) = &mut self.doc {
+            doc.rails
+                .entry(rail_name.to_string())
+                .or_insert_with(|| RailDef {
+                    voltage: None,
+                    tolerance: None,
+                    max_current: None,
+                    reference: is_ground,
+                });
+        }
+        let id = self.next_standalone_rail_id;
+        self.next_standalone_rail_id += 1;
+        self.standalone_rails.push(StandaloneRail {
+            id,
+            rail_name: rail_name.to_string(),
+            is_ground,
+            pos: Point::new(snap_to_grid(wx), snap_to_grid(wy)),
+        });
+        self.selected_part = None;
+        self.selected_net = None;
+        self.selected_standalone_rail = Some(id);
+        self.dirty = true;
+        self.recompile_preserving_positions();
+        self.status_msg = format!("Placed standalone rail({rail_name}) · Use [W] Wire to connect");
+        Some(id)
     }
 
     /// Place a new component directly at a clicked canvas world coordinate (`A` mode).
@@ -1112,8 +1382,25 @@ impl StudioState {
         }
     }
 
-    /// Delete currently selected Part or selected Net (`Del`).
+    /// Delete currently selected standalone rail, Part, or Net (`Del`).
     pub fn delete_selected(&mut self) {
+        if let Some(id) = self.selected_standalone_rail {
+            if let Some(pos) = self.standalone_rails.iter().position(|sr| sr.id == id) {
+                self.push_undo();
+                let removed = self.standalone_rails.remove(pos);
+                self.selected_standalone_rail = None;
+                if self.hovered_standalone_rail == Some(id) {
+                    self.hovered_standalone_rail = None;
+                }
+                if self.dragging_standalone_rail == Some(id) {
+                    self.dragging_standalone_rail = None;
+                }
+                self.dirty = true;
+                self.status_msg = format!("Deleted standalone rail({})", removed.rail_name);
+                return;
+            }
+            self.selected_standalone_rail = None;
+        }
         if self.selected_part.is_some() {
             self.delete_selected_part();
         } else if let Some(net_name) = self.selected_net.clone() {
@@ -1312,7 +1599,7 @@ impl StudioState {
             return;
         }
         let volt = self.new_rail_volt.text.trim().to_string();
-        let is_ref = matches!(name.to_uppercase().as_str(), "GND" | "AGND" | "DGND" | "VSS");
+        let is_ref = is_ground_rail_name(&name);
         self.push_undo();
         if let Some(doc) = &mut self.doc {
             doc.rails.insert(
@@ -1534,16 +1821,38 @@ impl StudioState {
         best.map(|(_, pr, pt)| (pr, pt))
     }
 
-    /// Snap to the nearest Power/GND rail symbol within 16px screen radius.
-    pub fn hit_test_rail_symbol(&self, sx: f32, sy: f32) -> Option<(String, Point)> {
-        let scene = self.scene.as_ref()?;
-        let max_dist_sq = 16.0_f32 * 16.0_f32;
-        let mut best: Option<(f32, String, Point)> = None;
-        for rs in &scene.rail_symbols {
-            let [rx, ry] = self.world_to_screen(rs.pos.x, rs.pos.y);
+    /// Hit-test standalone Power/GND rail symbols within 18px screen radius.
+    pub fn hit_test_standalone_rail(&self, sx: f32, sy: f32) -> Option<usize> {
+        let max_dist_sq = 18.0_f32 * 18.0_f32;
+        let mut best: Option<(f32, usize)> = None;
+        for sr in &self.standalone_rails {
+            let [rx, ry] = self.world_to_screen(sr.pos.x, sr.pos.y);
             let d2 = (rx - sx).powi(2) + (ry - sy).powi(2);
             if d2 <= max_dist_sq && best.as_ref().is_none_or(|b| d2 < b.0) {
-                best = Some((d2, rs.rail_name.clone(), rs.pos));
+                best = Some((d2, sr.id));
+            }
+        }
+        best.map(|(_, id)| id)
+    }
+
+    /// Snap to the nearest Power/GND rail symbol (standalone or routed) within 16px screen radius.
+    pub fn hit_test_rail_symbol(&self, sx: f32, sy: f32) -> Option<(String, Point)> {
+        let max_dist_sq = 16.0_f32 * 16.0_f32;
+        let mut best: Option<(f32, String, Point)> = None;
+        for sr in &self.standalone_rails {
+            let [rx, ry] = self.world_to_screen(sr.pos.x, sr.pos.y);
+            let d2 = (rx - sx).powi(2) + (ry - sy).powi(2);
+            if d2 <= max_dist_sq && best.as_ref().is_none_or(|b| d2 < b.0) {
+                best = Some((d2, sr.rail_name.clone(), sr.pos));
+            }
+        }
+        if let Some(scene) = &self.scene {
+            for rs in &scene.rail_symbols {
+                let [rx, ry] = self.world_to_screen(rs.pos.x, rs.pos.y);
+                let d2 = (rx - sx).powi(2) + (ry - sy).powi(2);
+                if d2 <= max_dist_sq && best.as_ref().is_none_or(|b| d2 < b.0) {
+                    best = Some((d2, rs.rail_name.clone(), rs.pos));
+                }
             }
         }
         best.map(|(_, name, pt)| (name, pt))
@@ -1978,5 +2287,94 @@ mod tests {
 
         st.undo();
         assert_eq!(st.overrides.get("R1").map(|o| o.rotation_steps), Some(1));
+    }
+
+    #[test]
+    fn standalone_rail_place_copy_paste_wire_and_sidecar_zero_xy() {
+        let mut st = load_led_state();
+
+        // 1. Place standalone GND and VCC_3V3 on empty canvas
+        let gnd_id = st.place_standalone_rail("GND", 240.0, 168.0).expect("place GND");
+        let vcc_id = st.place_standalone_rail("VCC_3V3", 312.0, 120.0).expect("place VCC_3V3");
+        assert_eq!(st.standalone_rails.len(), 2);
+        assert!(st.doc.as_ref().unwrap().rails.contains_key("GND"));
+        assert!(st.doc.as_ref().unwrap().rails["GND"].reference);
+        assert!(st.doc.as_ref().unwrap().rails.contains_key("VCC_3V3"));
+        assert!(!st.doc.as_ref().unwrap().rails["VCC_3V3"].reference);
+        assert_eq!(st.selected_standalone_rail, Some(vcc_id));
+
+        // 2a. Copy selected standalone rail & paste at (360.0, 240.0)
+        assert!(st.copy_selected());
+        let pasted_name = st.paste_part(Some((360.0, 240.0))).expect("paste standalone rail");
+        assert_eq!(pasted_name, "VCC_3V3");
+        assert_eq!(st.standalone_rails.len(), 3);
+        let pasted_rail = st.standalone_rails.last().unwrap().clone();
+        assert_eq!(pasted_rail.rail_name, "VCC_3V3");
+        assert_eq!(pasted_rail.pos, Point::new(360.0, 240.0));
+
+        // 2b. Select an attached rail net & copy/paste into standalone rail
+        st.selected_standalone_rail = None;
+        st.selected_part = None;
+        st.selected_net = Some("GND".to_string());
+        assert!(st.copy_selected());
+        let pasted_gnd = st.paste_part(Some((432.0, 288.0))).expect("paste attached GND rail");
+        assert_eq!(pasted_gnd, "GND");
+        assert_eq!(st.standalone_rails.len(), 4);
+
+        // 3. Wire an unconnected pin to the standalone GND rail -> consumes standalone anchor
+        st.new_part_type = "res";
+        st.suggest_next_refdes();
+        let r2 = st.new_part_ref.text.clone();
+        st.add_new_part();
+        let gnd_pos = st
+            .standalone_rails
+            .iter()
+            .find(|r| r.id == gnd_id)
+            .unwrap()
+            .pos;
+        st.connect_wire_targets(
+            WireTarget::Pin(PinRef { part: r2.clone(), pin: "2".to_string() }, Point::new(0.0, 0.0)),
+            WireTarget::Rail("GND".to_string(), gnd_pos),
+        );
+        assert!(st
+            .doc
+            .as_ref()
+            .unwrap()
+            .nets
+            .iter()
+            .any(|n| n.contains(&format!("{r2}.2 --> rail(GND)"))));
+        assert!(!st.standalone_rails.iter().any(|r| r.id == gnd_id));
+        assert_eq!(st.standalone_rails.len(), 3);
+
+        // 4. Undo/Redo restores standalone rails properly
+        st.undo();
+        assert!(st.standalone_rails.iter().any(|r| r.id == gnd_id));
+        assert_eq!(st.standalone_rails.len(), 4);
+        st.redo();
+        assert!(!st.standalone_rails.iter().any(|r| r.id == gnd_id));
+        assert_eq!(st.standalone_rails.len(), 3);
+
+        // 5. Save to temp .mao -> 100% Zero-XY in .mao, standalone rails persisted in sidecar JSON
+        let tmp_path = std::env::temp_dir().join("j2e_standalone_rail_zero_xy_test.mao");
+        let sidecar_path = layout_sidecar_path(&tmp_path);
+        st.file_path = tmp_path.clone();
+        st.save_to_disk();
+        let saved = std::fs::read_to_string(&tmp_path).expect("saved .mao");
+        assert!(!saved.contains("dx:"));
+        assert!(!saved.contains("dy:"));
+        assert!(!saved.contains("x:"));
+        assert!(!saved.contains("y:"));
+        assert!(!saved.contains("standalone_rails"));
+        assert!(sidecar_path.exists());
+
+        let reloaded = StudioState::load(tmp_path.clone());
+        assert_eq!(reloaded.standalone_rails.len(), 3);
+        assert!(reloaded
+            .standalone_rails
+            .iter()
+            .any(|r| r.rail_name == "VCC_3V3" && (r.pos.x - 360.0).abs() < 1e-3 && (r.pos.y - 240.0).abs() < 1e-3));
+
+        let _ = std::fs::remove_file(&tmp_path);
+        let _ = std::fs::remove_file(&sidecar_path);
     }
 }
