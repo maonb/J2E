@@ -23,4 +23,9 @@ This log records every 3-person AI team sprint, subagent branch ownership (to pr
 - `cargo clippy --workspace --all-targets`: PASS/FAIL
 - `j2e check` + Zero-XY audit: PASS/FAIL
 - Deterministic SVG diff: PASS/FAIL
+
+### Team Engineering Opinions & Constructive Proposals
+- `lead-architect`: ...
+- `layout-studio-engineer`: ...
+- `qa-local-worker`: ...
 ```

@@ -34,4 +34,8 @@ Always prefer `claude_worker` (Zero-Copy!) for heavy/repetitive tasks:
 1. **Dedicated Branch**: Always run in `Workspace: "branch"` on your own branch `agent/qa-local/<task-slug>` cut from `lead/<feature>`. NEVER work on `main`, NEVER edit `lead/*` directly, and NEVER merge into `lead/*` or `main`.
 2. **No Duplicate Work**: Only edit your assigned test/mock files (`crates/*/tests/`, `examples/mocks/`). Never edit `crates/*/src/` unless fixing a verified isolated bug explicitly assigned by `lead-architect`.
 3. **Verify & Commit**: Ensure every `.mao` mock obeys the **Zero-XY Rule**, run `cargo test` / `clippy` / `j2e check`, and commit cleanly with Conventional Commits (`test(<crate>): ...` / `chore(mocks): ...`) noting `claude_worker` Audit Card status.
-4. **Hand Off for Review**: Report back to `lead-architect` with your branch name, commit hash(es), mocks/tests added, Audit Card summary, and test results so `lead-architect` can review and `git merge --no-ff` into `lead/<feature>`.
+4. **Hand Off for Review**: Report back to `lead-architect` with your branch name, commit hash(es), mocks/tests added, Audit Card summary, test results, and an **Engineering Opinion & Proposals** section (1–3 sharp observations on edge cases, fragile APIs, code bloat, or scale bottlenecks found during testing).
+
+## High-Signal QA & Minimalism
+- Write focused, high-value tests and mocks — NEVER generate bloated, redundant test files just to inflate line count.
+- Proactively flag brittle interfaces, missing error variants, or performance regressions to `lead-architect`.

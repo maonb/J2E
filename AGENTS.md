@@ -14,6 +14,8 @@ This file applies to **both Antigravity and Claude Code** and defines the non-ne
    - `crates/j2e-studio`: Native GPU interactive viewer & headless PNG renderer (`anomalyco/rune`).
    - `crates/j2e-cli`: `j2e` CLI tying all crates together.
 4. **Structured Diagnostics**: Parser, netlist, and ERC errors must preserve machine-readable error codes (`ERC001`–`ERC008`) and JSON output compatibility.
+5. **High-Quality, Scale-Ready & Minimal Code**: Write code ONLY when truly needed — avoid bloat, speculative abstractions, and unnecessary dependencies, while keeping clean modular seams that scale to large enterprise EDA boards.
+6. **Constructive Engineering Ownership**: Every engineer/subagent must think critically, challenge suboptimal designs or bloat, and include concise, actionable architectural/improvement proposals in every handoff report.
 
 ## 2. Virtual 3-Person AI Engineering Team
 

@@ -57,14 +57,14 @@ For each completed subagent branch:
    git log --oneline lead/<feature-slug>..<agent-branch>
    git diff --stat lead/<feature-slug>...<agent-branch>
    ```
-2. Verify Zero-XY compliance, code quality, and crate tests. If issues exist, send feedback back to that subagent to fix on its branch.
+2. Verify **code quality, minimalism & scale readiness** (reject unnecessary code, bloat, speculative wrappers, or O(N²) hot paths), Zero-XY compliance, and crate tests. Review each subagent's **Engineering Opinion & Proposals**. If issues exist, send feedback back to that subagent to fix on its branch.
 3. Merge approved branches into `lead/<feature-slug>` preserving full branch history:
    ```bash
    git checkout lead/<feature-slug>
    git merge --no-ff <agent-branch> -m "merge(<role>): integrate <task> into lead/<feature-slug>"
    ```
 4. Run the full `j2e-eda-verify` skill (`cargo test --workspace`, `cargo clippy --workspace --all-targets`, `j2e check`, deterministic SVG diff, Zero-XY audit).
-5. Append the review & merge record to `.ai/history/SPRINT_LOG.md` and commit it on `lead/<feature-slug>`.
+5. Append the review, merge record, and curated constructive proposals to `.ai/history/SPRINT_LOG.md` and commit it on `lead/<feature-slug>`.
 
 ### Phase E — Release & Merge Report to User (STOP Before `main`)
 **NEVER merge into `main` automatically.** Report to the User using this format:
@@ -72,6 +72,7 @@ For each completed subagent branch:
 - **New Features & Updates**: concise bullet list of user-facing / technical changes
 - **Merged Subagent Branches & History**: output of `git log --oneline --graph main..lead/<feature-slug>`
 - **Verification Gate**: `cargo test --workspace`, `clippy`, `j2e check`, SVG diff, Zero-XY status
+- **Team Engineering Opinions & Proposals**: curated constructive feedback from `lead-architect`, `layout-studio-engineer`, and `qa-local-worker` (scalability, simplifications, trade-offs, next high-leverage improvements)
 - **Next Step for User**:
   ```bash
   git checkout main && git merge --no-ff lead/<feature-slug>
