@@ -1,0 +1,82 @@
+mao_part: "0.1"
+name: "STM32G071RBT6"
+mpn: "STM32G071RBT6"
+lcsc: "C529333"
+footprint: "Package_QFP:LQFP-64_10x10mm_P0.5mm"
+units:
+  1:
+    title: "Power & System"
+    power_in:
+      - { num: "1", name: "VBAT" }
+      - { num: "2", name: "VDDA" }
+      - { num: "3", name: "VDD_1" }
+      - { num: "4", name: "VDD_2" }
+      - { num: "5", name: "VDDIO2" }
+    power_gnd:
+      - { num: "6", name: "VSSA" }
+      - { num: "7", name: "VSS_1" }
+      - { num: "8", name: "VSS_2" }
+    inputs:
+      - { num: "9", name: "NRST" }
+      - { num: "10", name: "BOOT0" }
+      - { num: "11", name: "PF0", alt: ["OSC_IN"] }
+    outputs:
+      - { num: "12", name: "PF1", alt: ["OSC_OUT"] }
+  2:
+    title: "GPIO Port A & Port B"
+    io:
+      - { num: "13", name: "PA0", swap: "GPIOA" }
+      - { num: "14", name: "PA1", swap: "GPIOA" }
+      - { num: "15", name: "PA2", alt: ["USART2_TX"], swap: "GPIOA" }
+      - { num: "16", name: "PA3", alt: ["USART2_RX"], swap: "GPIOA" }
+      - { num: "17", name: "PA4", swap: "GPIOA" }
+      - { num: "18", name: "PA5", alt: ["SPI1_SCK"], swap: "GPIOA" }
+      - { num: "19", name: "PA6", alt: ["SPI1_MISO"], swap: "GPIOA" }
+      - { num: "20", name: "PA7", alt: ["SPI1_MOSI"], swap: "GPIOA" }
+      - { num: "21", name: "PA8", swap: "GPIOA" }
+      - { num: "22", name: "PA9", alt: ["USART1_TX"], swap: "GPIOA" }
+      - { num: "23", name: "PA10", alt: ["USART1_RX"], swap: "GPIOA" }
+      - { num: "24", name: "PA11", swap: "GPIOA" }
+      - { num: "25", name: "PA12", swap: "GPIOA" }
+      - { num: "26", name: "PA13", alt: ["SWDIO"], swap: "GPIOA" }
+      - { num: "27", name: "PA14", alt: ["SWCLK"], swap: "GPIOA" }
+      - { num: "28", name: "PA15", swap: "GPIOA" }
+      - { num: "29", name: "PB0", swap: "GPIOB" }
+      - { num: "30", name: "PB1", swap: "GPIOB" }
+      - { num: "31", name: "PB2", swap: "GPIOB" }
+      - { num: "32", name: "PB3", swap: "GPIOB" }
+      - { num: "33", name: "PB4", swap: "GPIOB" }
+      - { num: "34", name: "PB5", swap: "GPIOB" }
+      - { num: "35", name: "PB6", alt: ["I2C1_SCL"], swap: "GPIOB" }
+      - { num: "36", name: "PB7", alt: ["I2C1_SDA"], swap: "GPIOB" }
+      - { num: "37", name: "PB8", swap: "GPIOB" }
+      - { num: "38", name: "PB9", swap: "GPIOB" }
+      - { num: "39", name: "PB10", swap: "GPIOB" }
+      - { num: "40", name: "PB11", swap: "GPIOB" }
+      - { num: "41", name: "PB12", swap: "GPIOB" }
+      - { num: "42", name: "PB13", swap: "GPIOB" }
+      - { num: "43", name: "PB14", swap: "GPIOB" }
+      - { num: "44", name: "PB15", swap: "GPIOB" }
+  3:
+    title: "Comms & Port C/D"
+    io:
+      - { num: "45", name: "PC0" }
+      - { num: "46", name: "PC1" }
+      - { num: "47", name: "PC2" }
+      - { num: "48", name: "PC3" }
+      - { num: "49", name: "PC4" }
+      - { num: "50", name: "PC5" }
+      - { num: "51", name: "PC6" }
+      - { num: "52", name: "PC7" }
+      - { num: "53", name: "PC8" }
+      - { num: "54", name: "PC9" }
+      - { num: "55", name: "PC10" }
+      - { num: "56", name: "PC11" }
+      - { num: "57", name: "PC12" }
+      - { num: "58", name: "PC13" }
+      - { num: "59", name: "PC14" }
+      - { num: "60", name: "PC15" }
+      - { num: "61", name: "PD0" }
+      - { num: "62", name: "PD1" }
+      - { num: "63", name: "PD2" }
+      - { num: "64", name: "PD3" }

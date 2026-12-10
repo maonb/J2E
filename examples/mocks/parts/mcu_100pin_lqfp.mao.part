@@ -1,0 +1,122 @@
+mao_part: "0.1"
+name: "STM32F407VGT6"
+mpn: "STM32F407VGT6"
+lcsc: "C12342"
+footprint: "Package_QFP:LQFP-100_14x14mm_P0.5mm"
+units:
+  1:
+    title: "Power, Clocks & System"
+    power_in:
+      - { num: "1", name: "VBAT" }
+      - { num: "2", name: "VDDA" }
+      - { num: "3", name: "VREF_P" }
+      - { num: "4", name: "VDD_1" }
+      - { num: "5", name: "VDD_2" }
+      - { num: "6", name: "VDD_3" }
+      - { num: "7", name: "VDD_4" }
+      - { num: "8", name: "VDD_5" }
+    power_gnd:
+      - { num: "9", name: "VSSA" }
+      - { num: "10", name: "VREF_N" }
+      - { num: "11", name: "VSS_1" }
+      - { num: "12", name: "VSS_2" }
+      - { num: "13", name: "VSS_3" }
+      - { num: "14", name: "VSS_4" }
+      - { num: "15", name: "VSS_5" }
+    inputs:
+      - { num: "16", name: "NRST" }
+      - { num: "17", name: "BOOT0" }
+      - { num: "18", name: "PH0", alt: ["OSC_IN"] }
+    outputs:
+      - { num: "19", name: "PH1", alt: ["OSC_OUT"] }
+    passive:
+      - { num: "20", name: "VCAP_1" }
+  2:
+    title: "GPIO Port A & Port B"
+    io:
+      - { num: "21", name: "PA0" }
+      - { num: "22", name: "PA1" }
+      - { num: "23", name: "PA2" }
+      - { num: "24", name: "PA3" }
+      - { num: "25", name: "PA4", alt: ["SPI1_NSS"] }
+      - { num: "26", name: "PA5", alt: ["SPI1_SCK"] }
+      - { num: "27", name: "PA6", alt: ["SPI1_MISO"] }
+      - { num: "28", name: "PA7", alt: ["SPI1_MOSI"] }
+      - { num: "29", name: "PA8" }
+      - { num: "30", name: "PA9", alt: ["USART1_TX"] }
+      - { num: "31", name: "PA10", alt: ["USART1_RX"] }
+      - { num: "32", name: "PA11", alt: ["USB_OTG_FS_DM"] }
+      - { num: "33", name: "PA12", alt: ["USB_OTG_FS_DP"] }
+      - { num: "34", name: "PA13", alt: ["SWDIO"] }
+      - { num: "35", name: "PA14", alt: ["SWCLK"] }
+      - { num: "36", name: "PA15" }
+      - { num: "37", name: "PB0" }
+      - { num: "38", name: "PB1" }
+      - { num: "39", name: "PB2" }
+      - { num: "40", name: "PB3" }
+      - { num: "41", name: "PB4" }
+      - { num: "42", name: "PB5" }
+      - { num: "43", name: "PB6" }
+      - { num: "44", name: "PB7" }
+      - { num: "45", name: "PB8" }
+      - { num: "46", name: "PB9" }
+      - { num: "47", name: "PB10" }
+      - { num: "48", name: "PB11" }
+      - { num: "49", name: "PB12" }
+      - { num: "50", name: "PB13" }
+      - { num: "51", name: "PB14" }
+      - { num: "52", name: "PB15" }
+  3:
+    title: "GPIO Port C & Port D"
+    io:
+      - { num: "53", name: "PC0" }
+      - { num: "54", name: "PC1" }
+      - { num: "55", name: "PC2" }
+      - { num: "56", name: "PC3" }
+      - { num: "57", name: "PC4" }
+      - { num: "58", name: "PC5" }
+      - { num: "59", name: "PC6" }
+      - { num: "60", name: "PC7" }
+      - { num: "61", name: "PC8" }
+      - { num: "62", name: "PC9" }
+      - { num: "63", name: "PC10" }
+      - { num: "64", name: "PC11" }
+      - { num: "65", name: "PC12" }
+      - { num: "66", name: "PC13" }
+      - { num: "67", name: "PC14" }
+      - { num: "68", name: "PC15" }
+      - { num: "69", name: "PD0" }
+      - { num: "70", name: "PD1" }
+      - { num: "71", name: "PD2" }
+      - { num: "72", name: "PD3" }
+      - { num: "73", name: "PD4" }
+      - { num: "74", name: "PD5" }
+      - { num: "75", name: "PD6" }
+      - { num: "76", name: "PD7" }
+      - { num: "77", name: "PD8" }
+      - { num: "78", name: "PD9" }
+      - { num: "79", name: "PD10" }
+      - { num: "80", name: "PD11" }
+      - { num: "81", name: "PD12" }
+      - { num: "82", name: "PD13" }
+      - { num: "83", name: "PD14" }
+      - { num: "84", name: "PD15" }
+  4:
+    title: "GPIO Port E & Extended"
+    io:
+      - { num: "85", name: "PE0" }
+      - { num: "86", name: "PE1" }
+      - { num: "87", name: "PE2" }
+      - { num: "88", name: "PE3" }
+      - { num: "89", name: "PE4" }
+      - { num: "90", name: "PE5" }
+      - { num: "91", name: "PE6" }
+      - { num: "92", name: "PE7" }
+      - { num: "93", name: "PE8" }
+      - { num: "94", name: "PE9" }
+      - { num: "95", name: "PE10" }
+      - { num: "96", name: "PE11" }
+      - { num: "97", name: "PE12" }
+      - { num: "98", name: "PE13" }
+      - { num: "99", name: "PE14" }
+      - { num: "100", name: "PE15" }
